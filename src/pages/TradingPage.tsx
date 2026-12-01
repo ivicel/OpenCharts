@@ -369,7 +369,7 @@ export function TradingPage() {
   // so real-time data can't paint over the playback.
   const { replayCandles, replayTradeEvents } = useReplayChartData(activeAccountId);
 
-  // ── ES 5-minute drill ────────────────────────────────────────────────
+  // ── 5-minute drill (MES / MNQ from the ibkr datasets) ────────────────
   // While a drill is active the chart is fed from the revealed prefix of the
   // sampled scenario; the query-backed crypto series is ignored entirely.
   const drillSession = useDrillStore((s) => s.session);
@@ -402,16 +402,17 @@ export function TradingPage() {
     }
     return out;
   }, [drillActive, drillScenario, drillSession.cursor]);
+  const drillSymbol = drillSession.symbol;
   const drillAnchorRef = useRef<number | null>(null);
   useEffect(() => {
     if (!drillActive) return;
-    if (selectedSymbol !== "ES") setSelectedSymbol("ES");
+    if (drillSymbol && selectedSymbol !== drillSymbol) setSelectedSymbol(drillSymbol);
     const anchor = drillScenario?.bars[drillScenario.anchor]?.t ?? null;
     if (anchor != null && drillAnchorRef.current !== anchor) {
       drillAnchorRef.current = anchor;
       clearDrawings();
     }
-  }, [drillActive, selectedSymbol, setSelectedSymbol, drillScenario, clearDrawings]);
+  }, [drillActive, drillSymbol, selectedSymbol, setSelectedSymbol, drillScenario, clearDrawings]);
   const chartPrefs = useChartPreferences();
   const cycleMagnetMode = useCallback(() => {
     const order: MagnetMode[] = ["none", "weak", "strong"];

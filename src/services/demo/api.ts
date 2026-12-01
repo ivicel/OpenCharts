@@ -7,15 +7,15 @@ import type { Account, LedgerEntry, Order, PlaceOrderInput, Position } from "../
 import { drillClosePosition, drillSubmitOrder, isDrillActive } from "../drill/router.ts";
 import * as ibkr from "../ibkr/broker.ts";
 import { isIbkrSource } from "../trading-source.ts";
-import { getHistory } from "./candles.ts";
 import * as engine from "./engine.ts";
-import { DEMO_SYMBOLS } from "./instruments.ts";
+import { TRAINING_SYMBOLS } from "./instruments.ts";
 
 /**
  * Demo-mode API. Replaces the HTTP client for everything the terminal needs:
- * trading actions hit the in-browser paper engine, market data comes from the
- * bundled real OHLC, and chart drawings persist to localStorage. Methods not
- * implemented here fall through to a benign stub (see services/api.ts).
+ * trading actions are only accepted while a drill session runs, market data
+ * comes from the drill datasets (no bundled price history), and chart drawings
+ * persist to localStorage. Methods not implemented here fall through to a
+ * benign stub (see services/api.ts).
  *
  * Signatures deliberately mirror the real HTTP client (including arguments the
  * demo ignores) so the terminal's call sites stay type-checked against the same
@@ -59,7 +59,7 @@ const chartDrawings = {
     return Promise.resolve({ saved: true });
   },
   remove: (drawingId: string) => {
-    for (const s of DEMO_SYMBOLS) {
+    for (const s of TRAINING_SYMBOLS) {
       writeDrawings(s.name, readDrawings(s.name).filter((d) => d.id !== drawingId));
     }
     return Promise.resolve({ deleted: true });
@@ -158,15 +158,15 @@ const demoPaperApi = {
   },
 
   // ── Symbols & market data ──
-  getSymbols: () => Promise.resolve(DEMO_SYMBOLS),
-  getCandles: (symbol: string, timeframe: string, limit?: number, _range?: { fromMs: number; toMs: number }) =>
-    Promise.resolve(getHistory(symbol, timeframe, limit)),
+  getSymbols: () => Promise.resolve(TRAINING_SYMBOLS),
+  getCandles: (_symbol: string, _timeframe: string, _limit?: number, _range?: { fromMs: number; toMs: number }) =>
+    Promise.resolve([]),
   getCandlesWithMeta: (
-    symbol: string,
-    timeframe: string,
-    limit?: number,
+    _symbol: string,
+    _timeframe: string,
+    _limit?: number,
     _range?: { fromMs: number; toMs: number },
-  ) => Promise.resolve(candlesMeta(getHistory(symbol, timeframe, limit))),
+  ) => Promise.resolve(candlesMeta([])),
   getTick: (symbol: string) => {
     const price = engine.getLastPrice(symbol);
     return Promise.resolve({ symbol, bid: price, ask: price, timestamp: Date.now() });
@@ -174,21 +174,21 @@ const demoPaperApi = {
   getMarketDataHealth: () => Promise.resolve({ status: "ok" }),
   getEconomicCalendar: (_currencies?: string[], _from?: string, _to?: string) => Promise.resolve([]),
 
-  // ── Trading (paper engine, or the drill session when one is running) ──
+  // ── Trading (orders only while a drill session is running) ──
   placeOrder: (data: engine.PlaceOrderArgs) => {
-    if (isDrillActive()) {
-      return Promise.resolve(
-        drillSubmitOrder({
-          symbol: data.symbol,
-          side: data.side,
-          type: data.type,
-          quantity: data.quantity,
-          ...(data.takeProfit != null ? { takeProfit: data.takeProfit } : {}),
-          ...(data.stopLoss != null ? { stopLoss: data.stopLoss } : {}),
-        }),
-      );
+    if (!isDrillActive()) {
+      return Promise.reject(new Error("请先点击「新训练」开始一题，再下单"));
     }
-    return Promise.resolve(engine.placeOrder(data));
+    return Promise.resolve(
+      drillSubmitOrder({
+        symbol: data.symbol,
+        side: data.side,
+        type: data.type,
+        quantity: data.quantity,
+        ...(data.takeProfit != null ? { takeProfit: data.takeProfit } : {}),
+        ...(data.stopLoss != null ? { stopLoss: data.stopLoss } : {}),
+      }),
+    );
   },
   cancelOrder: (orderId: string) => Promise.resolve(engine.cancelOrder(orderId)),
   modifyOrder: (orderId?: string, _modifications?: unknown) =>

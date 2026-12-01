@@ -108,6 +108,14 @@ function bar(offset: number, o: number, h: number, l: number, c: number, v = 100
   return { t: T0 + offset * 300_000, o, h, l, c, v };
 }
 
+const ES_INSTRUMENT = { symbol: "ES", tickSize: 0.25, contractSize: 50 };
+
+class TestDrillSession extends DrillSession {
+  override begin(scenario: DrillScenario, seed: number): void {
+    super.begin(scenario, seed, ES_INSTRUMENT);
+  }
+}
+
 function scenario(bars: DrillBar[], anchor = 0, forwardBars = bars.length - 1 - anchor): DrillScenario {
   return {
     contract: "ESZ4",
@@ -119,11 +127,10 @@ function scenario(bars: DrillBar[], anchor = 0, forwardBars = bars.length - 1 - 
   };
 }
 
-function makeSession(engine: FakeEngine): DrillSession {
-  return new DrillSession({
+function makeSession(engine: FakeEngine): TestDrillSession {
+  return new TestDrillSession({
     engine,
     accountId: "acc",
-    symbol: "ES",
     publishTick: () => undefined,
   });
 }

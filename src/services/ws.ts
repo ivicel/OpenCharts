@@ -2,13 +2,12 @@
  * Demo WebSocket client.
  *
  * OpenCharts ships without a backend, so this replaces the real reconnecting
- * WebSocket with an in-process client backed by the demo event bus + feed
+ * WebSocket with an in-process client backed by the demo event bus
  * (services/demo). It exposes the same public surface the app already uses
  * (connect / subscribe / subscribeAccounts / onStateChange / state), so no
  * consumer (MarketDataBridge, ConnectionIndicator, store, …) had to change.
  */
 import { publish, subscribeChannel, type ChannelHandler } from "./demo/bus.ts";
-import { startDemoFeed } from "./demo/feed.ts";
 
 export type ConnectionState = "connected" | "connecting" | "reconnecting" | "disconnected";
 export type WsHandler = ChannelHandler;
@@ -28,7 +27,6 @@ class DemoWsClient {
 
   connect(_token?: string): void {
     this.setState("connecting");
-    startDemoFeed();
     // Resolve to connected on the next tick so onStateChange subscribers
     // registered synchronously after connect() still receive the transition.
     setTimeout(() => this.setState("connected"), 0);

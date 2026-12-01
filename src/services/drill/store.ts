@@ -8,14 +8,15 @@
 
 import { create } from "zustand";
 import * as engine from "../demo/engine.ts";
+import { isTrainingSymbol } from "../demo/instruments.ts";
 import { wsClient } from "../ws.ts";
 import { DrillSession, type DrillSessionState } from "./controller.ts";
-import { createSimAccount, loadManifest, loadShard } from "./dataset.ts";
+import { createSimAccount, datasetForSymbol, loadManifest, loadShard } from "./dataset.ts";
 import { clearHistory, loadHistory, recordResult } from "./history.ts";
 import { scenarioFromAnchor } from "./scenario.ts";
 import { DRILL_DEFAULTS, type DrillHistoryEntry, type DrillManifest } from "./types.ts";
 
-const DATASET = "es5m";
+const DEFAULT_TRAINING_SYMBOL = "MES";
 
 interface DrillStoreState {
   manifest: DrillManifest | null;
@@ -30,7 +31,7 @@ interface DrillStoreState {
   revealIdentity: boolean;
   accountId: string | null;
 
-  start: (seed?: number) => Promise<void>;
+  start: (seed?: number, symbol?: string) => Promise<void>;
   next: () => void;
   play: () => void;
   pause: () => void;
@@ -53,7 +54,6 @@ let timer: ReturnType<typeof setInterval> | null = null;
 const session = new DrillSession({
   engine,
   accountId: engine.getAccount().id,
-  symbol: "ES",
   publishTick: (symbol, bid, ask, ts) => {
     wsClient.emit("market-data", {
       eventType: "MarketTick",
@@ -82,25 +82,31 @@ export const useDrillStore = create<DrillStoreState>((set, get) => ({
   revealIdentity: false,
   accountId: null,
 
-  start: async (seed?: number) => {
+  start: async (seed?: number, symbol: string = DEFAULT_TRAINING_SYMBOL) => {
     stopTimer();
     set({ loading: true, error: null, playing: false });
     try {
-      const manifest = get().manifest ?? (await loadManifest(DATASET));
+      if (!isTrainingSymbol(symbol)) throw new Error(`训练只支持 MES / MNQ，当前品种: ${symbol}`);
+      const dataset = datasetForSymbol(symbol);
+      const manifest = await loadManifest(dataset);
       const params = {
         contextBars: manifest.params.contextBars,
         forwardBars: manifest.params.forwardBars,
       };
-      // Flat before a new scenario so a leftover ES position can't be marked
+      // Flat before a new scenario so a leftover position can't be marked
       // against a different contract's prices.
       for (const position of engine.getPositions()) {
-        if (position.symbolName === "ES") engine.closePosition(position.id);
+        engine.closePosition(position.id);
       }
-      const account = await createSimAccount(seed);
+      const account = await createSimAccount(dataset, seed);
       const shard = await loadShard(account.contract, account.dataset);
       const scenario = scenarioFromAnchor(shard, account.anchorIndex, params);
       if (!scenario) throw new Error("IBKR 训练账户返回的锚点无法构建训练场景");
-      session.begin(scenario, account.seed);
+      session.begin(scenario, account.seed, {
+        symbol,
+        tickSize: manifest.spec.tickSize,
+        contractSize: manifest.spec.contractSize,
+      });
       set({
         manifest,
         accountId: account.id,

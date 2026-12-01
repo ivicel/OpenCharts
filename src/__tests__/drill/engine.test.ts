@@ -9,57 +9,57 @@ async function freshEngine() {
   return import("@/services/demo/engine");
 }
 
-const ES = { symbol: "ES", type: "MARKET", quantity: 1 } as const;
+const MES = { symbol: "MES", type: "MARKET", quantity: 1 } as const;
 
-describe("ES contract economics", () => {
+describe("MES contract economics", () => {
   it("charges 6% margin on notional instead of the legacy 100× leverage", async () => {
     const engine = await freshEngine();
-    engine.placeOrder({ ...ES, accountId: "acc", side: "BUY", price: 5_000 });
+    engine.placeOrder({ ...MES, accountId: "acc", side: "BUY", price: 5_000 });
     const position = engine.getPositions()[0]!;
-    // 5000 × $50 × 1 contract × 6%
-    expect(position.margin).toBeCloseTo(15_000, 5);
-    expect(engine.getAccount().margin).toBeCloseTo(15_000, 5);
+    // 5000 × $5 × 1 contract × 6%
+    expect(position.margin).toBeCloseTo(1_500, 5);
+    expect(engine.getAccount().margin).toBeCloseTo(1_500, 5);
   });
 
-  it("marks P&L at $50 per point and $12.50 per tick", async () => {
+  it("marks P&L at $5 per point and $1.25 per tick", async () => {
     const engine = await freshEngine();
-    engine.placeOrder({ ...ES, accountId: "acc", side: "BUY", price: 5_000 });
-    engine.mark("ES", 5_001);
-    expect(engine.getPositions()[0]?.unrealizedPnl).toBeCloseTo(50, 5);
-    engine.mark("ES", 5_000.25);
-    expect(engine.getPositions()[0]?.unrealizedPnl).toBeCloseTo(12.5, 5);
+    engine.placeOrder({ ...MES, accountId: "acc", side: "BUY", price: 5_000 });
+    engine.mark("MES", 5_001);
+    expect(engine.getPositions()[0]?.unrealizedPnl).toBeCloseTo(5, 5);
+    engine.mark("MES", 5_000.25);
+    expect(engine.getPositions()[0]?.unrealizedPnl).toBeCloseTo(1.25, 5);
   });
 
   it("charges a round-turn commission of $5 per contract", async () => {
     const engine = await freshEngine();
-    engine.placeOrder({ ...ES, accountId: "acc", side: "BUY", price: 5_000 });
-    engine.mark("ES", 5_010);
+    engine.placeOrder({ ...MES, accountId: "acc", side: "BUY", price: 5_000 });
+    engine.mark("MES", 5_010);
     engine.closePosition(engine.getPositions()[0]!.id);
 
     const closed = engine.getClosedPositions()[0]!;
-    expect(closed.realizedPnl).toBeCloseTo(500, 5);
+    expect(closed.realizedPnl).toBeCloseTo(50, 5);
     expect(closed.commission).toBeCloseTo(5, 5);
-    expect(engine.getAccount().balance).toBeCloseTo(100_000 + 500 - 5, 5);
-    expect(engine.getAccount().equity).toBeCloseTo(100_000 + 500 - 5, 5);
+    expect(engine.getAccount().balance).toBeCloseTo(100_000 + 50 - 5, 5);
+    expect(engine.getAccount().equity).toBeCloseTo(100_000 + 50 - 5, 5);
   });
 
   it("fires a stop-loss at the marked price", async () => {
     const engine = await freshEngine();
-    engine.placeOrder({ ...ES, accountId: "acc", side: "BUY", stopLoss: 4_990, price: 5_000 });
-    engine.mark("ES", 4_985);
+    engine.placeOrder({ ...MES, accountId: "acc", side: "BUY", stopLoss: 4_990, price: 5_000 });
+    engine.mark("MES", 4_985);
 
     expect(engine.getPositions()).toHaveLength(0);
     const closed = engine.getClosedPositions()[0]!;
     expect(closed.exitPrice).toBe(4_985);
-    expect(closed.realizedPnl).toBeCloseTo(-750, 5);
-    expect(engine.getAccount().balance).toBeCloseTo(100_000 - 750 - 5, 5);
+    expect(closed.realizedPnl).toBeCloseTo(-75, 5);
+    expect(engine.getAccount().balance).toBeCloseTo(100_000 - 75 - 5, 5);
   });
 
   it("closes at an explicit price for bar-replay fills", async () => {
     const engine = await freshEngine();
-    engine.placeOrder({ ...ES, accountId: "acc", side: "SELL", price: 5_000 });
+    engine.placeOrder({ ...MES, accountId: "acc", side: "SELL", price: 5_000 });
     engine.closePositionAt(engine.getPositions()[0]!.id, 4_990);
-    expect(engine.getClosedPositions()[0]?.realizedPnl).toBeCloseTo(500, 5);
+    expect(engine.getClosedPositions()[0]?.realizedPnl).toBeCloseTo(50, 5);
   });
 
   it("keeps the legacy leverage for non-futures symbols", async () => {

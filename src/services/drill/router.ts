@@ -23,8 +23,9 @@ export function drillSubmitOrder(input: {
   takeProfit?: number;
   stopLoss?: number;
 }): Order {
-  if (input.symbol !== "ES") {
-    throw new Error("训练模式下只能交易 ES");
+  const trainingSymbol = useDrillStore.getState().session.symbol ?? "";
+  if (input.symbol !== trainingSymbol) {
+    throw new Error(`训练模式下只能交易当前训练品种 ${trainingSymbol}`);
   }
   if (input.type !== "MARKET") {
     throw new Error("训练模式目前只支持市价单（限价/止损撮合在后续版本加入）");

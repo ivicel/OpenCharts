@@ -28,12 +28,18 @@ export interface EnginePort {
 export interface DrillDeps {
   engine: EnginePort;
   accountId: string;
-  symbol?: string;
   publishTick: (symbol: string, bid: number, ask: number, ts: number) => void;
   now?: () => number;
 }
 
 export type DrillStatus = "idle" | "active" | "finished";
+
+/** Contract facts for the traded symbol, taken from the dataset manifest. */
+export interface DrillInstrument {
+  symbol: string;
+  tickSize: number;
+  contractSize: number;
+}
 
 export interface PendingAction {
   kind: "entry" | "exit";
@@ -61,6 +67,7 @@ export interface OpenTrade {
 export interface DrillSessionState {
   status: DrillStatus;
   seed: number;
+  symbol: string | null;
   scenario: DrillScenario | null;
   cursor: number;
   pending: PendingAction | null;
@@ -76,6 +83,7 @@ export interface DrillSessionState {
 const EMPTY_STATE: DrillSessionState = {
   status: "idle",
   seed: 0,
+  symbol: null,
   scenario: null,
   cursor: 0,
   pending: null,
@@ -90,7 +98,9 @@ export class DrillSession {
   private state: DrillSessionState = { ...EMPTY_STATE };
   private listeners = new Set<(state: DrillSessionState) => void>();
   private closedBefore = new Set<string>();
-  private readonly symbol: string;
+  private symbol = "";
+  private tickSize: number = DRILL_DEFAULTS.tickSize;
+  private contractSize: number = DRILL_DEFAULTS.contractSize;
   private readonly engine: EnginePort;
   private readonly accountId: string;
   private readonly publishTick: DrillDeps["publishTick"];
@@ -98,7 +108,6 @@ export class DrillSession {
   constructor(deps: DrillDeps) {
     this.engine = deps.engine;
     this.accountId = deps.accountId;
-    this.symbol = deps.symbol ?? "ES";
     this.publishTick = deps.publishTick;
   }
 
@@ -117,13 +126,17 @@ export class DrillSession {
   }
 
   /** Start a scenario: the anchor bar is visible, nothing after it is. */
-  begin(scenario: DrillScenario, seed: number): void {
+  begin(scenario: DrillScenario, seed: number, instrument: DrillInstrument): void {
     this.closedBefore = new Set(this.engine.getClosedPositions().map((c) => c.id));
+    this.symbol = instrument.symbol;
+    this.tickSize = instrument.tickSize;
+    this.contractSize = instrument.contractSize;
     const anchorBar = scenario.bars[scenario.anchor];
     this.state = {
       ...EMPTY_STATE,
       status: "active",
       seed,
+      symbol: instrument.symbol,
       scenario,
       cursor: scenario.anchor,
       clockTs: anchorBar?.t ?? null,
@@ -405,16 +418,16 @@ export class DrillSession {
 
   private grossPnl(trade: OpenTrade, exitPrice: number): number {
     const direction = trade.side === "LONG" ? 1 : -1;
-    return (exitPrice - trade.entryPrice) * trade.quantity * DRILL_DEFAULTS.contractSize * direction;
+    return (exitPrice - trade.entryPrice) * trade.quantity * this.contractSize * direction;
   }
 
   /** Buy at the ask, sell at the bid. */
   private fillPrice(side: "BUY" | "SELL", rawPrice: number): number {
-    return side === "BUY" ? rawPrice + DRILL_DEFAULTS.tickSize : rawPrice;
+    return side === "BUY" ? rawPrice + this.tickSize : rawPrice;
   }
 
   private publishPrice(mid: number, ts: number): void {
-    this.publishTick(this.symbol, mid, mid + DRILL_DEFAULTS.tickSize, ts);
+    this.publishTick(this.symbol, mid, mid + this.tickSize, ts);
   }
 
   private emit(): void {

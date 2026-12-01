@@ -4,8 +4,9 @@
 
 **An open-source trading terminal that runs entirely in your browser — no signup, no API keys.**
 
-The core terminal is backend-free. The optional ES random-practice mode reads its
-prebuilt dataset from the companion `ibkr` service.
+The terminal reads its market data from the companion `ibkr` service: IBKR
+historical bars for the IBKR mode, and prebuilt **MES / MNQ** 5-minute datasets
+for the random-practice mode. There is no bundled crypto feed.
 
 Advanced charting · full drawing-tool suite · 8 indicators · watchlist · depth-of-market · order ticket · built-in paper-trading engine, seeded with **real** market history.
 
@@ -45,10 +46,10 @@ straight in the terminal: a candlestick chart with a TradingView-style drawing
 toolbar, indicators, a watchlist, a depth-of-market ladder and an order ticket —
 all wired to an **in-browser paper-trading engine** funded with $100,000.
 
-There is **no server to run**. The session is seeded with *genuine* historical
-OHLC pulled from Binance's public klines endpoint at build time, and a tick
-stream is replayed forward from the present, so the chart and prices move like a
-live feed while you place and manage paper trades.
+The UI itself is static, but market data now comes from the companion `ibkr`
+service. Training scenarios are *genuine* IBKR 5-minute bars for MES and MNQ:
+the trainer reveals one bar at a time and fills your orders on the next bar, so
+you trade the same data a real paper account would see.
 
 It's useful as:
 
@@ -74,9 +75,10 @@ a theme, a bug report or a docs fix — see
 
 ## Features
 
-### 🎯 ES 5-minute drill (random replay training)
-- Randomly samples a **real ES (E-mini S&P 500) 5-minute** scenario from a locally built
-  dataset, shows only the context before the anchor, and reveals one bar at a time.
+### 🎯 MES / MNQ 5-minute drill (random replay training)
+- Randomly samples a **real MES (Micro E-mini S&P 500) or MNQ (Micro E-mini Nasdaq-100)
+  5-minute** scenario from a locally built IBKR dataset, shows only the context before
+  the anchor, and reveals one bar at a time.
 - Every scenario comes from a **single contract's liquid window** — the dataset builder
   applies volume-based roll selection, a 55% chain-volume floor, roll/expiry guards and
   liquidity checks, so a random pick can never land in a decaying contract or across a roll.
@@ -170,10 +172,11 @@ marketing copy:
 
 | Piece | Status |
 | --- | --- |
-| OHLC history (6 crypto pairs × 8 timeframes) | **Real** Binance klines, bundled as JSON |
-| Tick feed | **Real** 1m closes, replayed on a 600 ms loop and looped when exhausted |
-| Bar timestamps | **Shifted** so the last real bar lands on the current period |
-| Bid/ask spread | **Derived** — synthesized around the replayed close |
+| OHLC history (training) | **Real** IBKR 5-minute bars, served by `ibkr` from `mes5m` / `mnq5m` |
+| OHLC history (IBKR mode) | **Real** IBKR historical bars via `/api/tv/history` |
+| Tick feed (training) | The last revealed drill bar; one tick of derived spread |
+| Bar timestamps (training) | **Real** dataset timestamps — the axis hides dates until you reveal them |
+| Bid/ask spread (training) | **Derived** — one tick around the last revealed bar |
 | DOM ladder sizes | **Synthetic** — random sizes around the real mid price |
 | Order fills, positions, P&L, margin | Real arithmetic against the in-browser engine |
 | Limit / stop orders | Accepted by the ticket but **fill immediately** — there is no resting-order book |
@@ -389,18 +392,20 @@ six plugins are the reference implementations.
 - **The demo engine is in-memory.** Anything you want to survive a reload has to
   be written to `localStorage` (or a backend you wire up yourself).
 
-## Refreshing the bundled market data
+## Refreshing the training data
 
-The demo OHLC lives in `src/services/demo/data/` as JSON, fetched from the public
-**Binance klines** endpoint (no API key required):
+The terminal no longer loads the old bundled crypto series (`src/services/demo/data/`
+and `scripts/fetch-demo-data.mjs` are kept only as legacy leftovers). Training data
+is built from IBKR 5-minute futures history and served by the `ibkr` service:
 
 ```bash
-node scripts/fetch-demo-data.mjs
+node scripts/fetch-ibkr-es.mjs --root MES --months 24 --out data/raw/mes5m
+node scripts/drill/build-dataset.ts --root MES \
+     --in data/raw/mes5m --out ../ibkr/data/drill/mes5m --source IBKR
 ```
 
-This re-pulls up to 1000 bars per symbol per timeframe and rewrites the bundled files
-plus `data/manifest.json`. The candles are genuine market history — OpenCharts
-never ships synthetic OHLC.
+Repeat with `--root MNQ` for Nasdaq. See **[docs/drill.md](docs/drill.md)** for the
+full download → build → verify pipeline, including rate limits and the volume filters.
 
 ## Bring your own data / backend
 
@@ -422,15 +427,15 @@ Two leftovers from the original platform help if you go this route:
 `src/services/api/request.ts` is a working HTTP client with token refresh, and
 the Vite dev server already proxies `/api` and `/ws` to `http://localhost:3000`.
 
-## ES 5-minute drill (random replay training)
+## MES / MNQ 5-minute drill (random replay training)
 
 The drill loads `manifest.json` and contract shards from
 `GET /api/drill/{dataset}/{file}` on the companion `ibkr` service. Build the dataset
 into that service's data root, then start both processes:
 
 ```bash
-npm run drill:import -- --in ESZ5.csv --out data/raw/es5m --contract ESZ5 --expiry 2025-12-19 --format databento
-npm run drill:build -- --in data/raw/es5m --out ../ibkr/data/drill/es5m --source DATABENTO
+npm run drill:build -- --root MES --in data/raw/mes5m --out ../ibkr/data/drill/mes5m --source IBKR
+npm run drill:build -- --root MNQ --in data/raw/mnq5m --out ../ibkr/data/drill/mnq5m --source IBKR
 npm run drill:selftest        # 1000 sampled scenarios, every invariant asserted
 ```
 
@@ -445,7 +450,7 @@ offline or the manifest is missing, the drill HUD shows the backend error instea
 of silently using synthetic data. The service-side contract is documented in
 `ibkr/README.md`.
 
-Then open the terminal and use **ES 5m 训练 → 新训练** in the top toolbar: step with
+Then open the terminal, pick **MES** or **MNQ**, and use **新训练** in the top toolbar: step with
 **下一根** (or auto-play), trade with the order ticket, and review the log in the
 **Drill Log** tab.
 
@@ -463,12 +468,13 @@ Then open the terminal and use **ES 5m 训练 → 新训练** in the top toolbar
 
 ## Adding instruments
 
-Demo instruments are defined in `src/services/demo/instruments.ts` (currently
-BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD and ADAUSD). To add one:
+Training instruments are defined in `src/services/demo/instruments.ts` (currently
+MES and MNQ). To add one:
 
-1. Add a `Symbol` entry (name, tick size, contract size, etc.).
-2. Add its trading pair to the `SYMBOLS` map in `scripts/fetch-demo-data.mjs`.
-3. Run `node scripts/fetch-demo-data.mjs` to fetch and bundle its history.
+1. Add a `Symbol` entry (name, tick size, contract size).
+2. Download and build its dataset into the `ibkr` data root with the matching
+   `--root` (see [docs/drill.md](docs/drill.md)); the directory must be `<root>5m`.
+3. The drill resolves the dataset by symbol name (`MES` → `mes5m`, `MNQ` → `mnq5m`).
 
 ## Configuration
 
@@ -480,7 +486,7 @@ companion `ibkr` service. Optional environment variables:
 | `VITE_POSTHOG_API_KEY` | Enables PostHog analytics. **Unset (the default) means analytics are never initialized and nothing leaves the browser.** |
 | `VITE_POSTHOG_HOST` | PostHog host, defaults to `https://us.i.posthog.com` |
 | `VITE_API_URL` | Base URL used by the legacy HTTP client and the drill loader (the loader appends `/api/drill`) |
-| `DRILL_DATA_ROOT` | Read by `ibkr`, not Vite; host directory containing `es5m/manifest.json` and shards |
+| `DRILL_DATA_ROOT` | Read by `ibkr`, not Vite; host directory containing `mes5m/`, `mnq5m/` manifests and shards |
 
 Note that the Calendar tab and the technical-analysis gauge load TradingView's
 embed scripts from TradingView's CDN — they need no key, but they are third-party
@@ -499,10 +505,10 @@ network requests. Drop those components if you want a strictly offline build.
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run lint` | Runs `eslint src/` — ESLint is **not** currently a declared dependency, so install it first |
 | `node scripts/fetch-demo-data.mjs` | Refresh bundled real OHLC |
-| `npm run drill:selftest` | Build the ES drill dataset from the synthetic fixture and assert every validity rule |
-| `npm run drill:build` | Build a dataset from `data/raw/es5m` (canonical JSONL); pass `--out` to target the `ibkr` data root |
+| `npm run drill:selftest` | Build a drill dataset from the synthetic fixture and assert every validity rule |
+| `npm run drill:build` | Build a dataset from canonical JSONL (`--root MES|MNQ`, `--in`, `--out`); writes the multiplier into the manifest |
 | `npm run drill:import` | Convert a vendor CSV to canonical JSONL |
-| `npm run drill:ibkr` | Pull ES 5-minute history from IBKR (`--plan` for a dry run) |
+| `npm run drill:ibkr` | Pull 5-minute history from IBKR (`--root MES|MNQ`, `--plan` for a dry run) |
 
 ## Tech stack
 
@@ -526,14 +532,15 @@ React Router only supplies a `BrowserRouter` wrapper — there are no routes.
   `cancelAllOrders` are no-ops.
 - **Account state is ephemeral** — positions, orders and balance reset on reload.
   Drawings, chart preferences and templates persist via `localStorage`.
-- **Timeline is normalized** — bundled history is shifted so the latest bar is
-  "now", and the tick replay loops when it reaches the end of the 1m series.
-  OHLC values are real; the timestamps are remapped to feel live.
+- **The drill clock is the dataset's clock** — timestamps come straight from the
+  IBKR bars; the axis hides dates until you reveal them so the date can't hint at
+  what happens next.
 - **The DOM ladder is synthetic** — real mid price, random sizes. There is no
-  order book in the bundled data.
-- **Crypto-only live demo** out of the box (the demo feed's data source is Binance). The
-  `ES` instrument has no bundled price series: it is fed by the drill controller from
-  the companion `ibkr` drill API. Wire your own adapter for FX, futures or equities.
+  order book in the drill data.
+- **No bundled market data** — both modes read from the companion `ibkr` service
+  (IBKR history for the IBKR mode, `mes5m` / `mnq5m` for training). In training the
+  chart populates when you start a scenario. Wire your own adapter for other
+  vendors.
 - **Dormant code from the original platform** ships in the repo: session replay
   (`REPLAY_ENABLED = false`), the trade journal (hidden pending QA), the trade
   calculator (never mounted), the AI trader (stubbed), challenge/risk-rule price

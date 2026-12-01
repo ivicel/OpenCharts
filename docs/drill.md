@@ -1,6 +1,7 @@
-# ES 5 分钟随机模拟训练（Drill）
+# MES / MNQ 5 分钟随机模拟训练（Drill）
 
-在 OpenCharts 里随机抽取一段 **真实 ES（CME E-mini S&P 500）5 分钟历史**，只显示锚点之前的上下文，
+在 OpenCharts 里随机抽取一段 **真实 MES（Micro E-mini S&P 500）或 MNQ（Micro E-mini Nasdaq-100）
+5 分钟历史**，只显示锚点之前的上下文，
 逐根推进 K 线，用现有的下单面板交易，并把每一笔结果记进训练日志。
 
 这个模式要回答两个问题：
@@ -26,13 +27,13 @@
 先用 `--plan` 看请求计划（不连 TWS、不装依赖）：
 
 ```bash
-node scripts/fetch-ibkr-es.mjs --plan --months 24
+node scripts/fetch-ibkr-es.mjs --plan --root MES --months 24
 ```
 
 真正抓取（需要 IB Gateway/TWS 已登录、`npm i -D @stoqey/ib`）：
 
 ```bash
-node scripts/fetch-ibkr-es.mjs --months 24 --out data/raw/es5m
+node scripts/fetch-ibkr-es.mjs --root MES --months 24 --out data/raw/mes5m
 ```
 
 > 2 年 ≈ 100 个周切片 ≈ 20–25 分钟。首次请只抓 1 个合约验证字段与条数。
@@ -84,8 +85,8 @@ cargo run
 OpenCharts 通过以下只读接口加载训练数据：
 
 ```
-GET /api/drill/es5m/manifest.json
-GET /api/drill/es5m/<CONTRACT>.json
+GET /api/drill/mes5m/manifest.json
+GET /api/drill/mes5m/<CONTRACT>.json
 ```
 
 `DRILL_DATA_ROOT` 默认为 `./data/drill`。接口只返回 manifest 已声明的分片；
@@ -133,8 +134,8 @@ node scripts/drill/build-dataset.ts --root MNQ \
 - `--root` 同时设置 tick / 乘数 / 单 bar 波幅上限（MES 150 点、MNQ 600 点），
   需要更宽或更严时用 `--max-bar-range` 覆盖。
 - 不要并行跑两个 root；被限流时把 `--gap-ms` 调大，例如 `--gap-ms 5000`。
-- 当前 OpenCharts 前端 drill 仍写死 ES 的乘数/点值；MES/MNQ 数据集请先用 Rust `/api/sim`，
-  前端要多品种还需改为读取 `manifest.spec`。
+- 前端 drill 已改为按品种选数据集（`MES → mes5m`、`MNQ → mnq5m`），并从 `manifest.spec`
+  读取 tick 与乘数，下单/盈亏/保证金都按对应合约计算。
 
 ---
 
@@ -157,8 +158,8 @@ node scripts/drill/build-dataset.ts --root MNQ \
 产物：
 
 ```
-ibkr/data/drill/es5m/manifest.json      # 规格、阈值、覆盖率、合约清单
-ibkr/data/drill/es5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名单 + 会话元数据
+ibkr/data/drill/mes5m/manifest.json      # 规格、阈值、覆盖率、合约清单
+ibkr/data/drill/mes5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名单 + 会话元数据
 ```
 
 一次训练只加载**一个合约文件**，所以"场景中途换月"在物理上不可能发生。
@@ -172,7 +173,8 @@ ibkr/data/drill/es5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名�
 - **成交**：市价单永远**在下一根开盘成交**——买价 `open + 1 tick`、卖价 `open`，点差只付一次。
 - **止损/止盈**：按 `open → 逆势极值 → 顺势极值 → close` 走一遍。同一根 K 线两边都碰到 → **算止损**；
   跳空穿越止损 → 按开盘价成交。
-- **成本**：1 点 = $50，1 tick = $12.50，佣金 $2.5/合约/单边（平仓时一次扣 $5/合约）。
+- **成本**：按合约规格计算——MES 1 点 = $5、1 tick = $1.25；MNQ 1 点 = $2、1 tick = $0.50；
+  佣金 $2.5/合约/单边（平仓时一次扣 $5/合约）。
 - **记录**：方向、手数、开平仓价、毛/净盈亏、手续费、持仓 bar 数、MFE/MAE、结束原因
   （止盈/止损/手动/超时/未开仓），落 `localStorage: oc_drill_history`，在底部 `Drill Log` 标签页汇总。
 
@@ -183,7 +185,8 @@ ibkr/data/drill/es5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名�
 - 只支持**市价单**；限价/止损挂单撮合尚未实现（`OrderPanel` 会提示）。
 - 每个场景最多推进 `forwardBars`（默认 120 根 = 10 小时），不支持无限持仓。
 - 成交模型是 **bar 级**撮合 + 固定点差/佣金，不是逐笔/盘口仿真；滑点不单独建模（买价 +1 tick 即点差成本）。
-- 仓库自带的 `public/drill/es5m` 仅作为测试夹具保留；运行中的训练器从 `ibkr` API 加载数据。
+- 训练数据默认是 `ibkr` 数据根下的 `mes5m` / `mnq5m`；仓库自带的 `public/drill/es5m`
+  仅作为测试夹具保留，运行中的训练器只从 `ibkr` API 加载数据。
   使用 `--fixture` 构建时，HUD 与统计页仍会红字提示这是 **FIXTURE 合成数据**，
   **不能当作真实训练成绩**。
 - 数据脚本用 Node 原生 TypeScript 执行，需要 **Node ≥ 22.18**（`node scripts/...ts`）。
@@ -194,7 +197,8 @@ ibkr/data/drill/es5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名�
 当前来源在旁边的标签里显示（例如 `正在使用：IBKR 接口 · DU1234567 · 已连接`）。
 选择会保存在 `localStorage.trading_source`。
 
-- **模拟训练**：原有行为。ES 训练（Drill）只在此模式显示，订单进入训练账户。
+- **模拟训练**：数据只来自 `ibkr` 的 `/api/sim` 与 `/api/drill`（MES / MNQ 5 分钟数据集），
+  不再加载原先的 Binance 演示数据；订单进入训练账户，未开始训练时禁止下单。
 - **IBKR 接口**：通过 `ibkr` 的 `/api/tv/broker` 与 `/api/tv/history` 访问 IBKR 纸面账户（`DU` 开头）。
   标的为 MES / MNQ，K 线来自 IBKR 历史数据（当前不含实时报价，持仓浮盈暂为 0）。
   下单、撤单、平仓需要 `ibkr` 以 `IBKR_TRADING_ENABLED=1` 启动，否则后端拒绝写操作。

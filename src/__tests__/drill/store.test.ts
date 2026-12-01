@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { DrillManifest, DrillShard } from "@/services/drill/types";
 import { clearDatasetCache } from "@/services/drill/dataset";
 import { useDrillStore } from "@/services/drill/store";
+import { drillSubmitOrder } from "@/services/drill/router";
 
 /**
  * End-to-end store test: backend account creation → selected shard fetch →
@@ -100,5 +101,18 @@ describe("drill store", () => {
     const state = useDrillStore.getState();
     expect(state.session.status).toBe("idle");
     expect(state.error).toMatch(/404|数据集/);
+  });
+
+  it("only trains on the IBKR micro contracts", async () => {
+    await useDrillStore.getState().start(3, "BTCUSD");
+    const state = useDrillStore.getState();
+    expect(state.session.status).toBe("idle");
+    expect(state.error).toMatch(/MES \/ MNQ/);
+  });
+
+  it("trades the session symbol and rejects orders on another symbol", async () => {
+    await useDrillStore.getState().start(5, "MES");
+    expect(useDrillStore.getState().session.symbol).toBe("MES");
+    expect(() => drillSubmitOrder({ symbol: "MNQ", side: "BUY", type: "MARKET", quantity: 1 })).toThrow(/MES/);
   });
 });

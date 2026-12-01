@@ -9,8 +9,6 @@
 
 import type { DrillManifest, DrillShard } from "./types.ts";
 
-const DEFAULT_DATASET = "es5m";
-
 export interface SimAccountSelection {
   id: string;
   dataset: string;
@@ -36,11 +34,16 @@ export function datasetUrl(dataset: string, file: string): string {
   return `${apiBaseUrl()}/drill/${encodeURIComponent(dataset)}/${encodeURIComponent(file)}`;
 }
 
-export async function createSimAccount(seed?: number): Promise<SimAccountSelection> {
+/** Dataset directory name the ibkr service uses for a root symbol, e.g. MES → mes5m. */
+export function datasetForSymbol(symbol: string): string {
+  return `${symbol.toLowerCase()}5m`;
+}
+
+export async function createSimAccount(dataset: string, seed?: number): Promise<SimAccountSelection> {
   const response = await fetch(`${apiBaseUrl()}/sim/accounts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dataset: DEFAULT_DATASET, ...(seed == null ? {} : { seed }) }),
+    body: JSON.stringify({ dataset, ...(seed == null ? {} : { seed }) }),
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
@@ -77,7 +80,7 @@ function assertShard(value: unknown, url: string): DrillShard {
   return shard;
 }
 
-export function loadManifest(dataset: string = DEFAULT_DATASET): Promise<DrillManifest> {
+export function loadManifest(dataset: string): Promise<DrillManifest> {
   const cached = manifestCache.get(dataset);
   if (cached) return cached;
   const url = datasetUrl(dataset, "manifest.json");
@@ -98,7 +101,7 @@ export function loadManifest(dataset: string = DEFAULT_DATASET): Promise<DrillMa
   return pending;
 }
 
-export function loadShard(contract: string, dataset: string = DEFAULT_DATASET): Promise<DrillShard> {
+export function loadShard(contract: string, dataset: string): Promise<DrillShard> {
   const key = `${dataset}/${contract}`;
   const cached = shardCache.get(key);
   if (cached) return cached;

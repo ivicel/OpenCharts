@@ -12,7 +12,7 @@ const SOURCE_OPTIONS: { value: TradingSource; label: string }[] = [
 ];
 
 const IBKR_DEFAULT_SYMBOL = "MES";
-const SIM_DEFAULT_SYMBOL = "BTCUSD";
+const SIM_DEFAULT_SYMBOL = "MES";
 
 const TONE = {
   sim: "border-amber-500/40 bg-amber-500/10 text-amber-300",

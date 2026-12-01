@@ -2,6 +2,7 @@ import { Eye, EyeOff, Pause, Play, RotateCcw, SkipForward, Square, Target, X } f
 import { cn } from "../../lib/utils.ts";
 import { useDrillStore } from "../../services/drill/store.ts";
 import { etClock } from "../../services/drill/time.ts";
+import { useTradingStore } from "../../services/store.tsx";
 
 const SPEEDS = [1, 2, 5, 10] as const;
 
@@ -22,6 +23,7 @@ function formatUsd(value: number): string {
  */
 export function DrillHUD() {
   const session = useDrillStore((s) => s.session);
+  const selectedSymbol = useTradingStore((s) => s.selectedSymbol);
   const loading = useDrillStore((s) => s.loading);
   const error = useDrillStore((s) => s.error);
   const playing = useDrillStore((s) => s.playing);
@@ -40,6 +42,7 @@ export function DrillHUD() {
 
   const active = session.status === "active";
   const finished = session.status === "finished";
+  const labelSymbol = active ? (session.symbol ?? selectedSymbol) : selectedSymbol;
   const scenario = session.scenario;
   const revealed = scenario ? session.cursor - scenario.anchor : 0;
   const maxReveal = scenario?.forwardBars ?? 0;
@@ -49,7 +52,7 @@ export function DrillHUD() {
   return (
     <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 shrink-0">
       <span className="text-cyan-400 text-[10px] font-bold tracking-wider uppercase hidden sm:inline">
-        ES 5m 训练
+        {labelSymbol} 5m 训练
       </span>
 
       {synthetic && (
@@ -63,7 +66,7 @@ export function DrillHUD() {
 
       {!active && (
         <button
-          onClick={() => void start()}
+          onClick={() => void start(undefined, selectedSymbol)}
           disabled={loading}
           className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 disabled:opacity-40"
           title="随机抽取一段历史并开始训练"

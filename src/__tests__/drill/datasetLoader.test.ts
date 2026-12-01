@@ -61,21 +61,21 @@ describe("drill dataset loader", () => {
   it("fetches and validates a manifest", async () => {
     const fetchMock = mockFetch(manifest);
 
-    await expect(loadManifest()).resolves.toBe(manifest);
+    await expect(loadManifest("es5m")).resolves.toBe(manifest);
     expect(fetchMock).toHaveBeenCalledWith("/api/drill/es5m/manifest.json");
   });
 
   it("fetches and validates a contract shard", async () => {
     const fetchMock = mockFetch(shard);
 
-    await expect(loadShard("ESZ4")).resolves.toBe(shard);
+    await expect(loadShard("ESZ4", "es5m")).resolves.toBe(shard);
     expect(fetchMock).toHaveBeenCalledWith("/api/drill/es5m/ESZ4.json");
   });
 
   it("surfaces a backend configuration error without falling back", async () => {
     const fetchMock = mockFetch({ error: "drill data directory is unavailable" }, 503);
 
-    await expect(loadManifest()).rejects.toThrow(/ibkr.*DRILL_DATA_ROOT/);
+    await expect(loadManifest("es5m")).rejects.toThrow(/ibkr.*DRILL_DATA_ROOT/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
