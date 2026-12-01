@@ -20,6 +20,7 @@ import {
   Magnet,
   Maximize2,
   Minus,
+  Moon,
   MoveUpRight,
   MoveVertical,
   Newspaper,
@@ -31,6 +32,7 @@ import {
   Spline,
   Square,
   Star,
+  Sun,
   Trash2,
   TrendingUp,
   Triangle,
@@ -40,6 +42,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { INDICATOR_REGISTRY, type IndicatorType } from "../../lib/indicators.ts";
 import { cn, formatNumber } from "../../lib/utils.ts";
+import { useTradingSourceStore } from "../../services/trading-source.ts";
 import {
   type DrawingLine,
   type DrawingTool,
@@ -49,7 +52,9 @@ import {
   type Timeframe,
 } from "./constants.ts";
 import { ChartTemplatesMenu } from "./ChartTemplatesMenu.tsx";
+import { DrillHUD } from "./DrillHUD.tsx";
 import { ReplayHUD } from "./ReplayHUD.tsx";
+import { TradingSourceSwitch } from "./TradingSourceSwitch.tsx";
 import { getPipDigits } from "./utils.ts";
 
 export interface ChartToolbarProps {
@@ -105,6 +110,8 @@ export interface ChartToolbarProps {
   onCycleMagnet?: () => void;
   stayInDrawingMode?: boolean;
   onToggleStayInDrawingMode?: () => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
 }
 
 export function ChartToolbar({
@@ -138,9 +145,12 @@ export function ChartToolbar({
   onCycleMagnet,
   stayInDrawingMode = false,
   onToggleStayInDrawingMode,
+  isDark = true,
+  onToggleTheme,
 }: ChartToolbarProps) {
   const [showSymbolSearch, setShowSymbolSearch] = useState(false);
   const [symbolFilter, setSymbolFilter] = useState("");
+  const tradingSource = useTradingSourceStore((s) => s.source);
 
   const filteredSymbols = symbols.filter(
     (s) =>
@@ -311,6 +321,11 @@ export function ChartToolbar({
       {/* Session replay controls — disabled until the feature is QA'd */}
       {REPLAY_ENABLED && replayAccountId != null && <ReplayHUD accountId={replayAccountId} />}
 
+      <TradingSourceSwitch />
+
+      {/* ES 5-minute drill transport (simulated training account only) */}
+      {tradingSource === "sim" && <DrillHUD />}
+
       {/* Chart layout templates (save/load/autosave) */}
       {onSetIndicators && onSetPlugins && (
         <ChartTemplatesMenu
@@ -388,6 +403,16 @@ export function ChartToolbar({
       }
 
       <div className="flex-1 hidden md:block" />
+
+      {/* Theme toggle */}
+      {onToggleTheme && (
+        <ToolButton
+          icon={isDark ? Sun : Moon}
+          tooltip={isDark ? "Switch to light theme" : "Switch to dark theme"}
+          active={false}
+          onClick={onToggleTheme}
+        />
+      )}
 
       {/* Right Panel Toggles */}
       <div className="hidden md:flex items-center gap-0.5">

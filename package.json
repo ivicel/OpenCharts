@@ -11,7 +11,12 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "drill:selftest": "node scripts/drill/build-dataset.ts --selftest",
+    "drill:build": "node scripts/drill/build-dataset.ts",
+    "drill:fixture": "node scripts/drill/build-dataset.ts --fixture --source FIXTURE",
+    "drill:import": "node scripts/drill/import.ts",
+    "drill:ibkr": "node scripts/fetch-ibkr-es.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",

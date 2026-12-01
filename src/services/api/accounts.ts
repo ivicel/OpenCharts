@@ -40,6 +40,28 @@ export type AllPayoutsResponse = {
   summary: { totalPaidOut: number; pendingCount: number; totalRequests: number };
 };
 
+/** Shape of one server-side replay session (tick buffer + trade markers). */
+export interface ReplaySessionPayload {
+  replaySession: {
+    id: string;
+    status: string;
+    speed: number;
+    cursorTimestamp: string | null;
+    sessionDate: string;
+  };
+  tickBuffer: Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>;
+  tradeEvents: Array<{
+    id: string;
+    type: "entry" | "exit" | "violation";
+    timestamp: string;
+    symbolName: string | null;
+    side: string | null;
+    price: number | null;
+    pnl: number | null;
+    ruleCode?: string;
+  }>;
+  meta: { primarySymbol: string | null; sessionDate: string; tickCount: number };
+}
 export const accountsApi = {
   // ── Accounts ──
   getMyAccounts: () => request<Account[]>("/accounts/me/list"),
@@ -98,27 +120,7 @@ export const accountsApi = {
 
   // ── Replay ──
   replayGetSession: (accountId: string, date: string) =>
-    request<{
-      replaySession: {
-        id: string;
-        status: string;
-        speed: number;
-        cursorTimestamp: string | null;
-        sessionDate: string;
-      };
-      tickBuffer: Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>;
-      tradeEvents: Array<{
-        id: string;
-        type: "entry" | "exit" | "violation";
-        timestamp: string;
-        symbolName: string | null;
-        side: string | null;
-        price: number | null;
-        pnl: number | null;
-        ruleCode?: string;
-      }>;
-      meta: { primarySymbol: string | null; sessionDate: string; tickCount: number };
-    }>(`/accounts/${accountId}/replay/session?date=${date}`),
+    request<ReplaySessionPayload>(`/accounts/${accountId}/replay/session?date=${date}`),
 
   replayStart: (accountId: string, sessionDate: string, speed = 1) =>
     request<{ speed: number; seed: number | null }>(`/accounts/${accountId}/replay/start`, {

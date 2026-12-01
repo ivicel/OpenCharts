@@ -40,6 +40,7 @@ import { TooltipPrimitive } from "../../lib/chart-plugins/tooltip/tooltip.ts";
 import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
 import { api } from "../../services/api.ts";
+import { etClock } from "../../services/drill/time.ts";
 import { queryKeys } from "../../services/queries.ts";
 import type { Candle, Order, Position, Symbol } from "../../services/schemas.ts";
 import { toast } from "../../services/toast.ts";
@@ -259,6 +260,11 @@ export interface ChartPanelProps {
    * staleness watchdog must not treat the old last-bar as a data gap.
    */
   isReplaying?: boolean;
+  /** Drill mode: keep the newest bar in view as it is revealed. */
+  followLastBar?: boolean;
+  /** Drill mode: hide calendar dates on the time axis (no look-ahead by date). */
+  hideDates?: boolean;
+
 }
 
 // ── Chart plugin overlays ─────────────────────────────────────────────────────
@@ -1102,6 +1108,8 @@ export function ChartPanel({
   onClearDrawings,
   onClearIndicators,
   isReplaying = false,
+  followLastBar = false,
+  hideDates = false,
 }: ChartPanelProps) {
   const queryClient = useQueryClient();
   const lastGapRefetchAtRef = useRef<number>(0);
@@ -1478,6 +1486,7 @@ export function ChartPanel({
       timeScale: {
         borderColor: colors.grid,
         timeVisible: true,
+        ...(hideDates ? { tickMarkFormatter: (time: Time) => etClock((time as number) * 1000) } : {}),
         secondsVisible: timeframeRef.current === "1m",
         rightOffset: timeframeRef.current === "1m" ? 10 : 6,
         minBarSpacing: 0.5,
@@ -1669,6 +1678,7 @@ export function ChartPanel({
     colors.up,
     colors.down,
     selectedSymbol,
+    hideDates,
   ]); // Re-create on theme / precision / symbol change — NOT timeframe (the
   // chart persists across TF switches so drawings never blink out; the
   // TF-change effect below updates the live state in place, TradingView-style).
@@ -1785,6 +1795,17 @@ export function ChartPanel({
   useEffect(() => {
     latestLiveCandleRef.current = liveCandle;
   }, [liveCandle]);
+
+  // Drill mode: as each bar is revealed the viewport should follow it, otherwise
+  // the trainee only ever sees the left edge of the scenario.
+  const prevBarCountRef = useRef(0);
+  useEffect(() => {
+    const count = chartData.length;
+    if (followLastBar && count > prevBarCountRef.current && prevBarCountRef.current > 0) {
+      chartRef.current?.timeScale().scrollToRealTime();
+    }
+    prevBarCountRef.current = count;
+  }, [chartData.length, followLastBar]);
 
   // Update candle data from server (historical fetch / periodic sync)
   useEffect(() => {

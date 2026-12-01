@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { MarketDataBridge } from "./components/MarketDataBridge.tsx";
+import { applyTheme, getStoredTheme } from "./hooks/useTheme.ts";
 import "./styles/global.css";
 
 const queryClient = new QueryClient({
@@ -62,6 +63,8 @@ function handleChunkLoadError(event: ErrorEvent | PromiseRejectionEvent) {
 
 window.addEventListener("error", handleChunkLoadError);
 window.addEventListener("unhandledrejection", handleChunkLoadError);
+
+applyTheme(getStoredTheme());
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -9,3 +9,8 @@ dist
 coverage
 playwright-report
 test-results
+
+# drill data pipeline scratch / local vendor downloads
+.tmp-ts
+.npm-cache
+data/raw

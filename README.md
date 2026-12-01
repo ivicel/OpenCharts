@@ -2,7 +2,10 @@
 
 # 📈 OpenCharts
 
-**An open-source trading terminal that runs entirely in your browser — no backend to run, no signup, no API keys.**
+**An open-source trading terminal that runs entirely in your browser — no signup, no API keys.**
+
+The core terminal is backend-free. The optional ES random-practice mode reads its
+prebuilt dataset from the companion `ibkr` service.
 
 Advanced charting · full drawing-tool suite · 8 indicators · watchlist · depth-of-market · order ticket · built-in paper-trading engine, seeded with **real** market history.
 
@@ -70,6 +73,19 @@ a theme, a bug report or a docs fix — see
 [Contributing](#contributing).
 
 ## Features
+
+### 🎯 ES 5-minute drill (random replay training)
+- Randomly samples a **real ES (E-mini S&P 500) 5-minute** scenario from a locally built
+  dataset, shows only the context before the anchor, and reveals one bar at a time.
+- Every scenario comes from a **single contract's liquid window** — the dataset builder
+  applies volume-based roll selection, a 55% chain-volume floor, roll/expiry guards and
+  liquidity checks, so a random pick can never land in a decaying contract or across a roll.
+- Orders fill at the **next bar's open** (buy = ask), SL/TP walk the bar
+  `open → adverse → favourable → close`, and commission is charged round-turn.
+- Training log (win rate, expectancy, profit factor, MFE/MAE, per-hour breakdown) in the
+  `Drill Log` tab; persisted to `localStorage`.
+- Bring your own data: IBKR (≈2 years of expired contracts) or any vendor CSV.
+  See **[docs/drill.md](docs/drill.md)**.
 
 ### 📊 Charting
 - Candlestick chart powered by [`lightweight-charts`](https://github.com/tradingview/lightweight-charts) v4 with custom plugins.
@@ -406,6 +422,45 @@ Two leftovers from the original platform help if you go this route:
 `src/services/api/request.ts` is a working HTTP client with token refresh, and
 the Vite dev server already proxies `/api` and `/ws` to `http://localhost:3000`.
 
+## ES 5-minute drill (random replay training)
+
+The drill loads `manifest.json` and contract shards from
+`GET /api/drill/{dataset}/{file}` on the companion `ibkr` service. Build the dataset
+into that service's data root, then start both processes:
+
+```bash
+npm run drill:import -- --in ESZ5.csv --out data/raw/es5m --contract ESZ5 --expiry 2025-12-19 --format databento
+npm run drill:build -- --in data/raw/es5m --out ../ibkr/data/drill/es5m --source DATABENTO
+npm run drill:selftest        # 1000 sampled scenarios, every invariant asserted
+```
+
+```powershell
+cd ../ibkr
+$env:DRILL_DATA_ROOT = "data/drill"
+cargo run
+```
+
+Then start `npm run dev` in OpenCharts. There is no static fallback: if `ibkr` is
+offline or the manifest is missing, the drill HUD shows the backend error instead
+of silently using synthetic data. The service-side contract is documented in
+`ibkr/README.md`.
+
+Then open the terminal and use **ES 5m 训练 → 新训练** in the top toolbar: step with
+**下一根** (or auto-play), trade with the order ticket, and review the log in the
+**Drill Log** tab.
+
+> The data scripts run TypeScript directly on Node, so they need **Node ≥ 22.18**
+> (the app itself still runs on Node 20+).
+
+- IBKR alone covers roughly the **last two years** (expired futures are kept for two years
+  after expiration; 5-minute bars can only be requested one week at a time).
+  `node scripts/fetch-ibkr-es.mjs --plan --root MES --months 24` (or `--root MNQ`) prints
+  the request plan without touching TWS. Real downloads use `--root MES --out data/raw/mes5m`;
+  build the dataset with `--root MES` so the ×5 multiplier is written into the manifest.
+- Older history needs a vendor (Databento's CME `ohlcv-1m` per contract is the cheapest
+  path found so far). **Do not** use `ES=F`-style continuous series — contract identity is
+  what makes the sampled trades valid.
+
 ## Adding instruments
 
 Demo instruments are defined in `src/services/demo/instruments.ts` (currently
@@ -417,13 +472,15 @@ BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD and ADAUSD). To add one:
 
 ## Configuration
 
-Everything works with no configuration. Optional environment variables:
+The core terminal works with no configuration. The drill additionally needs the
+companion `ibkr` service. Optional environment variables:
 
 | Variable | Effect |
 | --- | --- |
 | `VITE_POSTHOG_API_KEY` | Enables PostHog analytics. **Unset (the default) means analytics are never initialized and nothing leaves the browser.** |
 | `VITE_POSTHOG_HOST` | PostHog host, defaults to `https://us.i.posthog.com` |
-| `VITE_API_URL` | Base URL used by the legacy HTTP client in `src/services/api/` |
+| `VITE_API_URL` | Base URL used by the legacy HTTP client and the drill loader (the loader appends `/api/drill`) |
+| `DRILL_DATA_ROOT` | Read by `ibkr`, not Vite; host directory containing `es5m/manifest.json` and shards |
 
 Note that the Calendar tab and the technical-analysis gauge load TradingView's
 embed scripts from TradingView's CDN — they need no key, but they are third-party
@@ -442,6 +499,10 @@ network requests. Drop those components if you want a strictly offline build.
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run lint` | Runs `eslint src/` — ESLint is **not** currently a declared dependency, so install it first |
 | `node scripts/fetch-demo-data.mjs` | Refresh bundled real OHLC |
+| `npm run drill:selftest` | Build the ES drill dataset from the synthetic fixture and assert every validity rule |
+| `npm run drill:build` | Build a dataset from `data/raw/es5m` (canonical JSONL); pass `--out` to target the `ibkr` data root |
+| `npm run drill:import` | Convert a vendor CSV to canonical JSONL |
+| `npm run drill:ibkr` | Pull ES 5-minute history from IBKR (`--plan` for a dry run) |
 
 ## Tech stack
 
@@ -470,8 +531,9 @@ React Router only supplies a `BrowserRouter` wrapper — there are no routes.
   OHLC values are real; the timestamps are remapped to feel live.
 - **The DOM ladder is synthetic** — real mid price, random sizes. There is no
   order book in the bundled data.
-- **Crypto-only demo symbols** out of the box (the data source is Binance). Wire
-  your own adapter for FX, futures or equities.
+- **Crypto-only live demo** out of the box (the demo feed's data source is Binance). The
+  `ES` instrument has no bundled price series: it is fed by the drill controller from
+  the companion `ibkr` drill API. Wire your own adapter for FX, futures or equities.
 - **Dormant code from the original platform** ships in the repo: session replay
   (`REPLAY_ENABLED = false`), the trade journal (hidden pending QA), the trade
   calculator (never mounted), the AI trader (stubbed), challenge/risk-rule price

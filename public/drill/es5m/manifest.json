@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "symbol": "ES",
+  "dataset": "es5m",
+  "timeframe": "5m",
+  "barMs": 300000,
+  "timezone": "America/New_York",
+  "dataSource": "FIXTURE",
+  "generatedAt": "2026-11-15T03:31:34.895Z",
+  "spec": {
+    "tickSize": 0.25,
+    "contractSize": 50,
+    "tickValue": 12.5,
+    "currency": "USD"
+  },
+  "coverage": {
+    "from": "2024-08-07",
+    "to": "2024-12-27",
+    "bars": 24564,
+    "sessions": 89
+  },
+  "params": {
+    "contextBars": 300,
+    "forwardBars": 120,
+    "minActiveShare": 0.55,
+    "rollGuardSessions": 2,
+    "expiryGuardDays": 5,
+    "minSegmentSessions": 5,
+    "anchorSession": "RTH",
+    "minSessionBars": 60,
+    "maxGapBars": 1,
+    "minBarVolume": 25,
+    "minBarVolumeShare": 0.2,
+    "maxBarRange": 150,
+    "maxSessionDayGap": 4
+  },
+  "contracts": [
+    {
+      "contract": "ESU4",
+      "expiry": "2024-09-20",
+      "activeStart": "2024-08-07",
+      "activeEnd": "2024-09-05",
+      "sessions": 20,
+      "bars": 5520,
+      "anchors": 1458,
+      "shard": "ESU4.json"
+    },
+    {
+      "contract": "ESZ4",
+      "expiry": "2024-12-20",
+      "activeStart": "2024-09-16",
+      "activeEnd": "2024-12-05",
+      "sessions": 59,
+      "bars": 16284,
+      "anchors": 4617,
+      "shard": "ESZ4.json"
+    },
+    {
+      "contract": "ESH5",
+      "expiry": "2025-03-21",
+      "activeStart": "2024-12-16",
+      "activeEnd": "2024-12-27",
+      "sessions": 10,
+      "bars": 2760,
+      "anchors": 648,
+      "shard": "ESH5.json"
+    }
+  ]
+}

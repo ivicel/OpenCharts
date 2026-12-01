@@ -16,6 +16,7 @@ import {
   useChartPreferences,
 } from "../hooks/useChartPreferences.ts";
 import { useTradeSound } from "../hooks/useTradeSound";
+import { useTheme } from "../hooks/useTheme.ts";
 import type { IndicatorType } from "../lib/indicators.ts";
 import { posthog } from "../lib/posthog";
 import type { CreateJournalEntryInput, UpdateJournalEntryInput } from "../services/api/journal.ts";
@@ -31,7 +32,8 @@ import {
   useSymbols,
   useUpdateJournalEntry,
 } from "../services/queries.ts";
-import type { Order, PlaceOrderInput, Position, Symbol } from "../services/schemas.ts";
+import type { Candle, Order, PlaceOrderInput, Position, Symbol } from "../services/schemas.ts";
+import { useDrillStore } from "../services/drill/store.ts";
 import { useTradingStore } from "../services/store.tsx";
 import { toast } from "../services/toast.ts";
 import { AiTraderPanel } from "./AiTraderPage.tsx";
@@ -142,7 +144,7 @@ export function TradingPage() {
     updateChartPreferences({ activePlugins: ids });
   }, []);
   const [bottomTab, setBottomTab] = useState<
-    "positions" | "orders" | "history" | "journal" | "calendar" | "news" | "ai-trader"
+    "positions" | "orders" | "history" | "journal" | "drill" | "calendar" | "news" | "ai-trader"
   >("positions");
   const { data: aiTraderEnabled } = useAiTraderEnabled();
   const [rightPanel, setRightPanel] = useState<
@@ -200,6 +202,7 @@ export function TradingPage() {
 
   // Trade sound effect
   const { muted: soundMuted, toggleMute: toggleSoundMute, playTradeSound } = useTradeSound();
+  const { isDark, toggleTheme } = useTheme();
   const toggleOneClick = useCallback(() => {
     setOneClick((prev) => {
       const v = !prev;
@@ -365,6 +368,50 @@ export function TradingPage() {
   // While replayCandles is set, the live tick/candle feed is suppressed below
   // so real-time data can't paint over the playback.
   const { replayCandles, replayTradeEvents } = useReplayChartData(activeAccountId);
+
+  // ── ES 5-minute drill ────────────────────────────────────────────────
+  // While a drill is active the chart is fed from the revealed prefix of the
+  // sampled scenario; the query-backed crypto series is ignored entirely.
+  const drillSession = useDrillStore((s) => s.session);
+  const drillRevealIdentity = useDrillStore((s) => s.revealIdentity);
+  // Keep the scenario on screen after it finishes (so the trader can review it);
+  // only an explicit exit clears it. Order routing is gated separately on
+  // status "active" inside services/drill/router.ts.
+  const drillActive = drillSession.status !== "idle";
+  const drillScenario = drillSession.scenario;
+  const drillTick = useMemo(() => {
+    if (!drillActive || !drillScenario) return undefined;
+    const bar = drillScenario.bars[drillSession.cursor];
+    if (!bar) return undefined;
+    return { bid: bar.c, ask: bar.c + 0.25, timestamp: bar.t };
+  }, [drillActive, drillScenario, drillSession.cursor]);
+  const drillCandles = useMemo<Candle[] | null>(() => {
+    if (!drillActive || !drillScenario) return null;
+    const out: Candle[] = [];
+    for (let i = 0; i <= drillSession.cursor; i++) {
+      const bar = drillScenario.bars[i];
+      if (!bar) break;
+      out.push({
+        time: Math.floor(bar.t / 1000),
+        open: bar.o,
+        high: bar.h,
+        low: bar.l,
+        close: bar.c,
+        volume: bar.v,
+      });
+    }
+    return out;
+  }, [drillActive, drillScenario, drillSession.cursor]);
+  const drillAnchorRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!drillActive) return;
+    if (selectedSymbol !== "ES") setSelectedSymbol("ES");
+    const anchor = drillScenario?.bars[drillScenario.anchor]?.t ?? null;
+    if (anchor != null && drillAnchorRef.current !== anchor) {
+      drillAnchorRef.current = anchor;
+      clearDrawings();
+    }
+  }, [drillActive, selectedSymbol, setSelectedSymbol, drillScenario, clearDrawings]);
   const chartPrefs = useChartPreferences();
   const cycleMagnetMode = useCallback(() => {
     const order: MagnetMode[] = ["none", "weak", "strong"];
@@ -391,6 +438,7 @@ export function TradingPage() {
   const account = useTradingStore((s) => s.accounts.find((a) => a.id === activeAccountId));
 
   const tick = ticks[selectedSymbol];
+  const panelTick = drillActive ? drillTick : tick;
   const symbolInfo = symbols.find((s) => s.name === selectedSymbol) as Symbol | undefined;
   const liveCandleUpdates = useTradingStore((s) => s.liveCandleUpdates);
   const liveCandle = liveCandleUpdates[`${selectedSymbol}:${timeframe}`];
@@ -398,8 +446,6 @@ export function TradingPage() {
     () => getPipDigits(symbolInfo, selectedSymbol),
     [symbolInfo, selectedSymbol],
   );
-
-  const isDark = !document.documentElement.classList.contains("light");
 
   // Mobile trading state
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
@@ -439,10 +485,10 @@ export function TradingPage() {
         onRightPanel={setRightPanel}
         showRightPanel={showRightPanel}
         onToggleRightPanel={() => setShowRightPanel((v) => !v)}
-        tick={tick}
+        tick={panelTick}
         symbolInfo={symbolInfo}
         aiTraderEnabled={aiTraderEnabled?.enabled ?? false}
-        isReplaying={isReplaying}
+        isReplaying={isReplaying || drillActive}
         replayAccountId={activeAccountId}
         activePlugins={activePlugins}
         onTogglePlugin={handleTogglePlugin}
@@ -454,9 +500,11 @@ export function TradingPage() {
         onToggleStayInDrawingMode={() =>
           updateChartPreferences({ stayInDrawingMode: !chartPrefs.stayInDrawingMode })
         }
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
       />
 
-      <MarketClosedBanner symbolInfo={symbolInfo} />
+      {!drillActive && <MarketClosedBanner symbolInfo={symbolInfo} />}
 
       {/* ── Main Layout ──────────────────────────────────── */}
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
@@ -465,9 +513,9 @@ export function TradingPage() {
           {/* Chart Area */}
           <div className="flex-1 min-h-[200px] relative">
             <ChartPanel
-              candles={replayCandles ?? candles}
+              candles={drillCandles ?? replayCandles ?? candles}
               selectedSymbol={selectedSymbol}
-              timeframe={replayCandles ? "1m" : timeframe}
+              timeframe={drillActive ? "5m" : replayCandles ? "1m" : timeframe}
               isDark={isDark}
               activeIndicators={activeIndicators}
               drawingTool={drawingTool}
@@ -483,16 +531,18 @@ export function TradingPage() {
               stayInDrawingMode={chartPrefs.stayInDrawingMode}
               positions={chartPositions}
               orders={chartOrders}
-              tick={replayCandles ? undefined : tick}
+              tick={drillActive || replayCandles ? undefined : tick}
               liveCandle={replayCandles ? undefined : liveCandle}
               pipDigits={pipDigits}
               symbolInfo={symbolInfo}
               onModifyPosition={handleChartModifyPosition}
               replayTradeEvents={replayTradeEvents}
-              isReplaying={isReplaying}
+              isReplaying={isReplaying || drillActive}
               activePlugins={activePlugins}
               onTogglePlugin={handleTogglePlugin}
               accountEquity={account?.equity ?? account?.balance ?? 0}
+              followLastBar={drillActive}
+              hideDates={drillActive && !drillRevealIdentity}
               accountId={activeAccountId}
               onQuickOrder={handleQuickOrder}
               onClearDrawings={clearDrawings}
@@ -567,7 +617,7 @@ export function TradingPage() {
               <OrderPanel
                 symbol={selectedSymbol}
                 symbolInfo={symbolInfo}
-                tick={tick}
+                tick={panelTick}
                 accountId={activeAccountId}
                 oneClick={oneClick}
                 onToggleOneClick={toggleOneClick}
@@ -582,7 +632,7 @@ export function TradingPage() {
                 }}
               />
             )}
-            {rightPanel === "dom" && <DOMPanel symbol={selectedSymbol} tick={tick} />}
+            {rightPanel === "dom" && <DOMPanel symbol={selectedSymbol} tick={panelTick} />}
             {rightPanel === "watchlist" && (
               <WatchlistPanel
                 symbols={symbols}
@@ -639,8 +689,8 @@ export function TradingPage() {
             </div>
             <MobileTradingPanel
               symbol={selectedSymbol}
-              bid={tick?.bid}
-              ask={tick?.ask}
+              bid={panelTick?.bid}
+              ask={panelTick?.ask}
               positions={positions || []}
               onPlaceOrder={(order) => {
                 if (oneClick) {
@@ -667,14 +717,14 @@ export function TradingPage() {
         position={modifyingPosition}
         onClose={() => setModifyingPosition(null)}
         onSaved={() => setModifyingPosition(null)}
-        tick={tick}
+        tick={panelTick}
         isFeedConnected={isFeedConnected}
       />
       <OrderModifyDialog
         order={modifyingOrder}
         onClose={() => setModifyingOrder(null)}
         onSaved={() => setModifyingOrder(null)}
-        tick={tick}
+        tick={panelTick}
       />
       <OrderConfirmDialog
         isOpen={!!confirmOrder}
@@ -695,7 +745,7 @@ export function TradingPage() {
           }
         }}
         onCancel={() => setConfirmOrder(null)}
-        tick={tick}
+        tick={panelTick}
         symbolInfo={symbolInfo}
         loading={confirmLoading}
       />

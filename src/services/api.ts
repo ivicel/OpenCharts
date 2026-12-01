@@ -28,4 +28,4 @@ export const api = new Proxy(demoApi as Record<string, unknown>, {
     if (prop in target) return target[prop];
     return benign;
   },
-}) as typeof demoApi & Record<string, (...args: never[]) => Promise<unknown>>;
+}) as typeof demoApi & Record<string, (...args: any[]) => Promise<any>>;

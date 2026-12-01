@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { TrendingUp, Clock, History, Globe, Newspaper, Bot } from "lucide-react";
+import { TrendingUp, Clock, History, Globe, Newspaper, Bot, Target } from "lucide-react";
 import { useAuthStore } from "../../services/store.tsx";
 import { useTradingStore } from "../../services/store.tsx";
 import {
@@ -21,6 +21,7 @@ import { TradingViewEconomicCalendar } from "../../components/TradingViewWidgets
 import { toast } from "../../services/toast.ts";
 import { formatCurrency, formatNumber, formatDate, cn, pnlClass } from "../../lib/utils.ts";
 import { MOCK_EVENTS, MOCK_NEWS } from "./constants.ts";
+import { DrillStatsPanel } from "./DrillStatsPanel.tsx";
 import { PositionsTable } from "./PositionsTable.tsx";
 import { OrdersTable } from "./OrdersTable.tsx";
 import { computeLivePnl, computeLivePrice } from "../../lib/livePnl.ts";
@@ -38,9 +39,9 @@ function getErrorMessage(error: unknown): string {
 }
 
 export interface BottomPanelProps {
-  tab: "positions" | "orders" | "history" | "journal" | "calendar" | "news" | "ai-trader";
+  tab: "positions" | "orders" | "history" | "journal" | "drill" | "calendar" | "news" | "ai-trader";
   onTabChange: (
-    t: "positions" | "orders" | "history" | "journal" | "calendar" | "news" | "ai-trader",
+    t: "positions" | "orders" | "history" | "journal" | "drill" | "calendar" | "news" | "ai-trader",
   ) => void;
   positions: Position[];
   orders: Order[];
@@ -184,6 +185,7 @@ export function BottomPanel({
     { key: "positions", label: "Positions", icon: TrendingUp, count: openPositions.length },
     { key: "orders", label: "Orders", icon: Clock, count: pendingOrders.length },
     { key: "history", label: "Trade History", icon: History },
+    { key: "drill", label: "Drill Log", icon: Target },
     // { key: "journal", label: "Journal", icon: BookOpen }, // hidden pending QA (PS-285)
     { key: "calendar", label: "Calendar", icon: Globe },
     { key: "news", label: "News", icon: Newspaper },
@@ -265,6 +267,7 @@ export function BottomPanel({
           />
         )}
         {tab === "history" && <TradeHistoryTable accountId={accountId} />}
+        {tab === "drill" && <DrillStatsPanel />}
         {tab === "journal" && (
           <TradeJournalPanel
             entries={journalEntries}

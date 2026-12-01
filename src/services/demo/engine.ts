@@ -63,6 +63,26 @@ function notional(symbol: string, qty: number, price: number): number {
   return price * qty * contractSize;
 }
 
+/**
+ * Margin for a new position. Futures carry a fixed percentage of notional
+ * (`marginPercent`), everything else falls back to the legacy 100× leverage.
+ */
+function marginFor(symbol: string, qty: number, price: number): number {
+  const info = getDemoSymbol(symbol);
+  const pct = info?.marginPercent ?? 0;
+  if (pct > 0) return (notional(symbol, qty, price) * pct) / 100;
+  return notional(symbol, qty, price) / DEFAULT_LEVERAGE;
+}
+
+/**
+ * Round-turn commission in dollars. Charged when the position is closed so the
+ * realized P&L the UI shows is already net of costs — otherwise a drill teaches
+ * the trainee to overtrade.
+ */
+function commissionFor(symbol: string, qty: number): number {
+  return (getDemoSymbol(symbol)?.commission ?? 0) * qty * 2;
+}
+
 function pnlOf(pos: Position, price: number): number {
   const contractSize = getDemoSymbol(pos.symbolName)?.contractSize ?? 1;
   const dir = pos.side === "LONG" ? 1 : -1;
@@ -107,7 +127,7 @@ function openPosition(symbol: string, side: string, qty: number, price: number, 
     entryPrice: price,
     currentPrice: price,
     unrealizedPnl: 0,
-    margin: notional(symbol, qty, price) / DEFAULT_LEVERAGE,
+    margin: marginFor(symbol, qty, price),
     contractSize: getDemoSymbol(symbol)?.contractSize ?? 1,
     openedAt: new Date().toISOString(),
     takeProfit: tp ?? null,
@@ -165,8 +185,9 @@ export function placeOrder(input: PlaceOrderArgs): Order {
   return order;
 }
 
-function recordClose(pos: Position, qty: number, exitPrice: number, realized: number): void {
+function recordClose(pos: Position, qty: number, exitPrice: number, realized: number): number {
   const now = new Date().toISOString();
+  const commission = commissionFor(pos.symbolName, qty);
   closed.unshift({
     id: crypto.randomUUID(),
     accountId: account.id,
@@ -176,7 +197,7 @@ function recordClose(pos: Position, qty: number, exitPrice: number, realized: nu
     entryPrice: pos.entryPrice,
     exitPrice,
     realizedPnl: realized,
-    commission: 0,
+    commission,
     swap: 0,
     openedAt: pos.openedAt,
     closedAt: now,
@@ -190,21 +211,29 @@ function recordClose(pos: Position, qty: number, exitPrice: number, realized: nu
     side: pos.side === "LONG" ? "SELL" : "BUY",
     quantity: qty,
     price: exitPrice,
-    commission: 0,
+    commission,
     realizedPnl: realized,
     createdAt: now,
   });
+  return commission;
 }
 
-export function closePosition(positionId: string, quantity?: number): { success: boolean } {
+/**
+ * Close a position at an explicit price. Bar-replay drills fill at the next
+ * bar's open / at a stop level, so they cannot rely on the last tick.
+ */
+export function closePositionAt(
+  positionId: string,
+  price: number,
+  quantity?: number,
+): { success: boolean } {
   const idx = positions.findIndex((p) => p.id === positionId);
   if (idx < 0) return { success: false };
   const pos = positions[idx]!;
-  const price = lastPrice.get(pos.symbolName) ?? pos.entryPrice;
   const qty = quantity && quantity < pos.quantity ? quantity : pos.quantity;
   const realized = pnlOf({ ...pos, quantity: qty }, price);
-  account.balance += realized;
-  recordClose(pos, qty, price, realized);
+  const commission = recordClose(pos, qty, price, realized);
+  account.balance += realized - commission;
   if (qty >= pos.quantity) {
     positions.splice(idx, 1);
     publish("positions", { eventType: "PositionClosed", accountId: account.id, positionId });
@@ -215,6 +244,13 @@ export function closePosition(positionId: string, quantity?: number): { success:
   recomputeEquity();
   emitEquity();
   return { success: true };
+}
+
+export function closePosition(positionId: string, quantity?: number): { success: boolean } {
+  const pos = positions.find((p) => p.id === positionId);
+  if (!pos) return { success: false };
+  const price = lastPrice.get(pos.symbolName) ?? pos.entryPrice;
+  return closePositionAt(positionId, price, quantity);
 }
 
 export function closeAllPositions(): { success: boolean } {

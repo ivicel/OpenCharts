@@ -86,8 +86,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   demoLogin: async () => {
     // Clear any stale account selection from a previous session
     localStorage.removeItem("active_account");
-    // Force dark mode for demo
-    localStorage.setItem("theme", "dark");
     const data = await api.demoLogin();
     localStorage.setItem("access_token", data.accessToken);
     localStorage.setItem("refresh_token", data.refreshToken);
