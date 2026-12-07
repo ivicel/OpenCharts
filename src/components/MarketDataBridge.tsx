@@ -47,7 +47,7 @@ type MarketDataEvent =
 
 // Position WS event types — enriched server-side with _entity for direct cache updates
 type PositionWsEvent = {
-  eventType: "PositionOpened" | "PositionUpdated" | "PositionClosed";
+  eventType: "PositionOpened" | "PositionUpdated" | "PositionClosed" | "DrillSynced";
   accountId: string;
   positionId: string;
   // PositionUpdated fields (surgical patch — no DB lookup needed)
@@ -290,6 +290,12 @@ export function MarketDataBridge() {
           );
         });
         // Closed positions list needs a refresh — coalesced so burst closes → 1 fetch
+        coalesceInvalidation(queryClient, ["closedPositions", ev.accountId]);
+        return;
+      }
+
+      if (ev.eventType === "DrillSynced") {
+        coalesceInvalidation(queryClient, posKey);
         coalesceInvalidation(queryClient, ["closedPositions", ev.accountId]);
         return;
       }

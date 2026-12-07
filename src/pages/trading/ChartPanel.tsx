@@ -71,7 +71,7 @@ import { useSlTpDrag } from "./useSlTpDrag.ts";
 import {
   formatCountdown,
   getCandleBucketTime,
-  getMinMove,
+  getPriceIncrement,
   toUnixMs,
   toUnixSeconds,
 } from "./utils.ts";
@@ -260,8 +260,6 @@ export interface ChartPanelProps {
    * staleness watchdog must not treat the old last-bar as a data gap.
    */
   isReplaying?: boolean;
-  /** Drill mode: keep the newest bar in view as it is revealed. */
-  followLastBar?: boolean;
   /** Drill mode: hide calendar dates on the time axis (no look-ahead by date). */
   hideDates?: boolean;
 
@@ -1108,7 +1106,6 @@ export function ChartPanel({
   onClearDrawings,
   onClearIndicators,
   isReplaying = false,
-  followLastBar = false,
   hideDates = false,
 }: ChartPanelProps) {
   const queryClient = useQueryClient();
@@ -1309,7 +1306,7 @@ export function ChartPanel({
     setNewsPopup,
   } = useNewsOverlay(containerRef, chartRef, selectedSymbol, isDark, chartData);
 
-  const dragPrice = useSlTpDrag(
+  const { dragPrice, isDragging: isSlTpDragging } = useSlTpDrag(
     containerRef,
     chartRef,
     candleSeriesRef,
@@ -1320,6 +1317,22 @@ export function ChartPanel({
     symbolInfo,
     chartEpoch,
   );
+  const slTpDraggingRef = useRef(false);
+  useEffect(() => {
+    slTpDraggingRef.current = isSlTpDragging;
+  }, [isSlTpDragging]);
+
+  const orderReferenceTick = useMemo(() => {
+    if (tick) return tick;
+    if (!isReplaying) return undefined;
+    const last = chartData[chartData.length - 1];
+    if (!last || !Number.isFinite(last.close)) return undefined;
+    return {
+      bid: last.close,
+      ask: last.close,
+      timestamp: (last.time as number) * 1000,
+    };
+  }, [chartData, isReplaying, tick]);
 
   // ── Challenge-aware rule levels (daily loss / max DD / profit target) ──
   const challengeFlags = useMemo(
@@ -1443,7 +1456,7 @@ export function ChartPanel({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const minMove = getMinMove(pipDigits);
+    const minMove = getPriceIncrement(symbolInfo, selectedSymbol);
 
     const chart = createChart(containerRef.current, {
       layout: {
@@ -1796,17 +1809,6 @@ export function ChartPanel({
     latestLiveCandleRef.current = liveCandle;
   }, [liveCandle]);
 
-  // Drill mode: as each bar is revealed the viewport should follow it, otherwise
-  // the trainee only ever sees the left edge of the scenario.
-  const prevBarCountRef = useRef(0);
-  useEffect(() => {
-    const count = chartData.length;
-    if (followLastBar && count > prevBarCountRef.current && prevBarCountRef.current > 0) {
-      chartRef.current?.timeScale().scrollToRealTime();
-    }
-    prevBarCountRef.current = count;
-  }, [chartData.length, followLastBar]);
-
   // Update candle data from server (historical fetch / periodic sync)
   useEffect(() => {
     const series = candleSeriesRef.current;
@@ -1932,6 +1934,7 @@ export function ChartPanel({
   useEffect(() => {
     const series = candleSeriesRef.current;
     if (!series) return;
+    if (slTpDraggingRef.current) return;
     const lines = priceLineRef.current;
     clearPriceLines(series, lines);
     priceLineRef.current = [];
@@ -2063,7 +2066,7 @@ export function ChartPanel({
           price={chartMenu.price}
           pipDigits={pipDigits}
           symbol={selectedSymbol}
-          tick={tick}
+          tick={orderReferenceTick}
           drawingsCount={visibleDrawings.length}
           indicatorsCount={activeIndicators.length}
           onClose={() => setChartMenu(null)}

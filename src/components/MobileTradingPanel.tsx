@@ -31,12 +31,15 @@ interface MobileTradingPanelProps {
     quantity: number;
     type: "MARKET" | "LIMIT" | "STOP";
     price?: number;
+    stopPrice?: number;
     stopLoss?: number;
     takeProfit?: number;
     symbol: string;
     accountId?: string;
   }) => void;
   positions: MobilePosition[];
+  priceIncrement?: number;
+  priceDigits?: number;
   onClosePosition?: (positionId: string) => void;
   onCloseAllPositions?: () => void;
   /** ID of the position currently being closed — disables that row's Close button */
@@ -58,6 +61,8 @@ export function MobileTradingPanel({
   accountBalance = 0,
   onPlaceOrder,
   positions,
+  priceIncrement = 0.01,
+  priceDigits = 2,
   onClosePosition,
   onCloseAllPositions,
   closingPositionId = null,
@@ -96,14 +101,21 @@ export function MobileTradingPanel({
   );
 
   const handleOrder = (side: "BUY" | "SELL") => {
+    const alignPrice = (raw: string) => {
+      const value = Number(raw);
+      return Number.isFinite(value)
+        ? Number((Math.round(value / priceIncrement) * priceIncrement).toFixed(priceDigits))
+        : undefined;
+    };
     onPlaceOrder({
       side,
       quantity,
       type: orderType,
       symbol,
-      price: orderType !== "MARKET" && limitPrice ? Number(limitPrice) : undefined,
-      stopLoss: stopLoss ? Number(stopLoss) : undefined,
-      takeProfit: takeProfit ? Number(takeProfit) : undefined,
+      ...(orderType === "LIMIT" && limitPrice ? { price: alignPrice(limitPrice) } : {}),
+      ...(orderType === "STOP" && limitPrice ? { stopPrice: alignPrice(limitPrice) } : {}),
+      stopLoss: stopLoss ? alignPrice(stopLoss) : undefined,
+      takeProfit: takeProfit ? alignPrice(takeProfit) : undefined,
     });
   };
 
@@ -169,14 +181,14 @@ export function MobileTradingPanel({
           {orderType !== "MARKET" && (
             <div>
               <label className="text-xs text-slate-400 mb-1 block">
-                {orderType === "LIMIT" ? "Limit Price" : "Stop Price"}
+                {orderType === "LIMIT" ? "Limit Price" : `Stop Price · tick ${priceIncrement.toFixed(priceDigits)}`}
               </label>
               <input
                 type="number"
-                step="any"
+                step={priceIncrement}
                 value={limitPrice}
                 onChange={(e) => setLimitPrice(e.target.value)}
-                placeholder={bid.toFixed(5)}
+                placeholder={bid.toFixed(priceDigits)}
                 className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-lg text-white text-sm font-mono text-center focus:ring-2 focus:ring-violet-500"
               />
             </div>
@@ -256,14 +268,14 @@ export function MobileTradingPanel({
               className="py-4 rounded-xl bg-red-600 hover:bg-red-500 active:bg-red-700 active:scale-[0.98] text-white font-bold transition-all"
             >
               <div className="text-lg">SELL</div>
-              <div className="text-xs font-mono opacity-80">{bid.toFixed(5)}</div>
+              <div className="text-xs font-mono opacity-80">{bid.toFixed(priceDigits)}</div>
             </button>
             <button
               onClick={() => handleOrder("BUY")}
               className="py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 active:scale-[0.98] text-white font-bold transition-all"
             >
               <div className="text-lg">BUY</div>
-              <div className="text-xs font-mono opacity-80">{ask.toFixed(5)}</div>
+              <div className="text-xs font-mono opacity-80">{ask.toFixed(priceDigits)}</div>
             </button>
           </div>
 
@@ -338,7 +350,7 @@ export function MobileTradingPanel({
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-slate-500 font-mono">
-                        Entry: {pos.entryPrice?.toFixed(5) ?? "—"}
+                        Entry: {pos.entryPrice?.toFixed(priceDigits) ?? "—"}
                       </span>
                       {onClosePosition && (
                         <button

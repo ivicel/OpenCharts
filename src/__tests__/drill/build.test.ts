@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { runSelfTest } from "@/services/drill/build/selftest";
+import { runSelfTest, SELFTEST_PARAMS } from "@/services/drill/build/selftest";
 import { makeFixture } from "@/services/drill/build/fixture";
+import { buildDataset } from "@/services/drill/build/buildDataset";
 import { aggregateBars, type CanonicalBar } from "@/services/drill/build/aggregate";
 import { buildVolumeTables, computeActiveWindows } from "@/services/drill/build/roll";
-import { sessionDayOf } from "@/services/drill/time";
+import { isRth, sessionDayOf } from "@/services/drill/time";
 
 /**
  * The dataset builder is the part of the drill that decides whether a random
@@ -57,6 +58,23 @@ describe("5-minute aggregation", () => {
     ]);
     expect(dropped.zeroRange).toBe(1);
     expect(bars).toHaveLength(1);
+  });
+});
+
+describe("regular-hours filter", () => {
+  it("keeps only 09:30–16:15 ET bars when session is RTH", () => {
+    const result = buildDataset({
+      bars: makeFixture(),
+      params: { ...SELFTEST_PARAMS, session: "RTH" },
+      dataSource: "FIXTURE",
+    });
+
+    expect(result.shards.length).toBeGreaterThan(0);
+    for (const shard of result.shards) {
+      expect(shard.t.every((ts) => isRth(ts))).toBe(true);
+    }
+    expect(result.report.dropped.offSession).toBeGreaterThan(0);
+    expect(result.report.anchors).toBeGreaterThan(0);
   });
 });
 

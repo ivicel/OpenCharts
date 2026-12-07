@@ -131,12 +131,15 @@ export function DrillHUD() {
         </>
       )}
 
-      {session.pending && (
-        <span className="text-[10px] text-amber-400 font-medium">待成交（下一根开盘）</span>
-      )}
-      {session.trade && (
+      {active && session.positionCount > 0 && (
         <span className="text-[10px] text-foreground/80 font-mono">
-          {session.trade.side} {session.trade.quantity} @ {session.trade.entryPrice.toFixed(2)}
+          {session.positionCount} 笔持仓 · 净 {session.netQuantity > 0 ? "+" : ""}
+          {session.netQuantity} 手
+        </span>
+      )}
+      {active && session.pendingOrderCount > 0 && (
+        <span className="text-[10px] text-amber-400 font-medium">
+          {session.pendingOrderCount} 笔挂单
         </span>
       )}
 

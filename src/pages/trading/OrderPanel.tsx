@@ -14,9 +14,11 @@ import { usePlaceOrder } from "../../services/queries.ts";
 import { readTraderPrefs } from "../../hooks/useTraderPreferences.ts";
 import { Button } from "../../components/ui/button.tsx";
 import { DisconnectedTradingBanner } from "../../components/ConnectionIndicator.tsx";
+import { isTrainingSymbol } from "../../services/demo/instruments.ts";
 import type { PlaceOrderInput } from "../../services/schemas.ts";
 import { toast } from "../../services/toast.ts";
 import { formatCurrency, formatNumber, cn } from "../../lib/utils.ts";
+import { getPipDigits, getPriceIncrement } from "./utils.ts";
 
 type ConfirmableOrder = PlaceOrderInput & { _submit: () => Promise<unknown> };
 
@@ -27,6 +29,7 @@ export interface OrderPanelProps {
     description?: string;
     pipSize?: number;
     pricescale?: number;
+    tickSize?: number;
     contractSize?: number;
     marginPercent?: number;
     commission?: number;
@@ -61,7 +64,11 @@ export function OrderPanel({
   const isDemo = useAuthStore((s) => s.isDemo);
   const [side, setSide] = useState<"BUY" | "SELL">("BUY");
   const [orderType, setOrderType] = useState<"MARKET" | "LIMIT" | "STOP">("MARKET");
+  const wholeLots = isTrainingSymbol(symbol);
+  const quantityStep = wholeLots ? 1 : 0.01;
+  const formatQuantity = (value: number) => (wholeLots ? String(Math.round(value)) : value.toFixed(2));
   const [quantity, setQuantity] = useState(() => {
+    if (wholeLots) return "1";
     const prefs = readTraderPrefs();
     const raw = prefs.defaultQty;
     if (raw) {
@@ -76,6 +83,8 @@ export function OrderPanel({
   const [stopLoss, setStopLoss] = useState("");
 
   const placeOrder = usePlaceOrder();
+  const priceDigits = getPipDigits(symbolInfo, symbol);
+  const priceIncrement = getPriceIncrement(symbolInfo, symbol);
 
   const handleSubmit = () => {
     if (!isFeedConnected) {
@@ -89,6 +98,10 @@ export function OrderPanel({
     const qty = parseFloat(quantity);
     if (isNaN(qty) || qty <= 0) {
       toast.warning("Invalid Quantity", "Quantity must be a positive number");
+      return;
+    }
+    if (wholeLots && (!Number.isInteger(qty) || qty < 1)) {
+      toast.warning("Invalid Quantity", `${symbol} 最小下单单位为 1 手，且只能输入整数手`);
       return;
     }
     if (qty > 1000) {
@@ -116,10 +129,19 @@ export function OrderPanel({
       quantity: qty,
     };
 
-    if (orderType === "LIMIT" && price) input.price = parseFloat(price);
-    if (orderType === "STOP" && stopPrice) input.stopPrice = parseFloat(stopPrice);
-    if (takeProfit) input.takeProfit = parseFloat(takeProfit) || undefined;
-    if (stopLoss) input.stopLoss = parseFloat(stopLoss) || undefined;
+    const alignPrice = (raw: string) =>
+      Number((Math.round(parseFloat(raw) / priceIncrement) * priceIncrement).toFixed(priceDigits));
+    const alignOptionalPrice = (raw: string) => {
+      const value = parseFloat(raw);
+      return Number.isFinite(value)
+        ? Number((Math.round(value / priceIncrement) * priceIncrement).toFixed(priceDigits))
+        : undefined;
+    };
+
+    if (orderType === "LIMIT" && price) input.price = alignPrice(price);
+    if (orderType === "STOP" && stopPrice) input.stopPrice = alignPrice(stopPrice);
+    if (takeProfit) input.takeProfit = alignOptionalPrice(takeProfit);
+    if (stopLoss) input.stopLoss = alignOptionalPrice(stopLoss);
 
     const doSubmit = () =>
       placeOrder.mutateAsync(input, {
@@ -174,7 +196,7 @@ export function OrderPanel({
     doSubmit();
   };
 
-  const quickQty = [0.01, 0.05, 0.1, 0.5, 1.0];
+  const quickQty = wholeLots ? [1, 2, 5, 10] : [0.01, 0.05, 0.1, 0.5, 1.0];
 
   return (
     <div className="flex flex-col h-full" data-testid="order-form">
@@ -222,7 +244,7 @@ export function OrderPanel({
             className="text-xs"
           >
             <TrendingUp className="h-3 w-3 mr-1" />
-            BUY {tick ? formatNumber(tick.ask, 5) : ""}
+            BUY {tick ? formatNumber(tick.ask, priceDigits) : ""}
           </Button>
           <Button
             variant={side === "SELL" ? "sell" : "outline"}
@@ -231,7 +253,7 @@ export function OrderPanel({
             className="text-xs"
           >
             <TrendingDown className="h-3 w-3 mr-1" />
-            SELL {tick ? formatNumber(tick.bid, 5) : ""}
+            SELL {tick ? formatNumber(tick.bid, priceDigits) : ""}
           </Button>
         </div>
 
@@ -266,7 +288,7 @@ export function OrderPanel({
           <div className="flex items-center gap-1 mt-1">
             <button
               onClick={() =>
-                setQuantity((v) => String(Math.max(0.01, parseFloat(v) - 0.01).toFixed(2)))
+                setQuantity((v) => formatQuantity(Math.max(quantityStep, parseFloat(v) - quantityStep)))
               }
               className="px-2 py-1 rounded bg-secondary hover:bg-border"
             >
@@ -277,11 +299,11 @@ export function OrderPanel({
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
               className="flex-1 text-center text-sm font-mono"
-              step="0.01"
-              min="0.01"
+              step={quantityStep}
+              min={quantityStep}
             />
             <button
-              onClick={() => setQuantity((v) => String((parseFloat(v) + 0.01).toFixed(2)))}
+              onClick={() => setQuantity((v) => formatQuantity(parseFloat(v) + quantityStep))}
               className="px-2 py-1 rounded bg-secondary hover:bg-border"
             >
               <Plus className="h-3 w-3" />
@@ -312,9 +334,9 @@ export function OrderPanel({
               type="number"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              placeholder={tick ? formatNumber(side === "BUY" ? tick.ask : tick.bid, 5) : ""}
+              placeholder={tick ? formatNumber(side === "BUY" ? tick.ask : tick.bid, priceDigits) : ""}
               className="w-full mt-1 text-sm font-mono"
-              step="0.00001"
+              step={priceIncrement}
             />
           </div>
         )}
@@ -322,14 +344,14 @@ export function OrderPanel({
         {orderType === "STOP" && (
           <div>
             <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
-              Stop Price
+              Stop Price · tick {formatNumber(priceIncrement, priceDigits)}
             </label>
             <input
               type="number"
               value={stopPrice}
               onChange={(e) => setStopPrice(e.target.value)}
               className="w-full mt-1 text-sm font-mono"
-              step="0.00001"
+              step={priceIncrement}
             />
           </div>
         )}
@@ -345,7 +367,7 @@ export function OrderPanel({
               value={takeProfit}
               onChange={(e) => setTakeProfit(e.target.value)}
               className="w-full mt-1 text-sm font-mono"
-              step="0.00001"
+              step={priceIncrement}
             />
           </div>
           <div>
@@ -357,7 +379,7 @@ export function OrderPanel({
               value={stopLoss}
               onChange={(e) => setStopLoss(e.target.value)}
               className="w-full mt-1 text-sm font-mono"
-              step="0.00001"
+              step={priceIncrement}
             />
           </div>
         </div>

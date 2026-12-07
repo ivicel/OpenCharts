@@ -2,6 +2,7 @@ import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { useInstrumentLabels } from "../../hooks/useInstrumentLabels.ts";
+import { getPipDigits } from "../../pages/trading/utils.ts";
 
 interface OrderConfirmDialogProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ interface OrderConfirmDialogProps {
     contractSize?: number;
     marginPercent?: number;
     commission?: number;
+    tickSize?: number;
     [key: string]: unknown;
   } | null;
   loading?: boolean;
@@ -40,6 +42,7 @@ export function OrderConfirmDialog({
 }: OrderConfirmDialogProps) {
   const { formatQty } = useInstrumentLabels();
   if (!isOpen || !order) return null;
+  const priceDigits = getPipDigits(symbolInfo ?? undefined, order.symbol);
 
   const executionPrice =
     order.type === "MARKET"
@@ -104,11 +107,11 @@ export function OrderConfirmDialog({
             />
             <Row label="Type" value={order.type} />
             <Row label="Volume" value={formatQty(order.quantity)} />
-            {executionPrice && <Row label="Price" value={formatNumber(executionPrice, 5)} />}
+            {executionPrice && <Row label="Price" value={formatNumber(executionPrice, priceDigits)} />}
             {order.takeProfit && (
               <Row
                 label="Take Profit"
-                value={formatNumber(order.takeProfit, 5)}
+                value={formatNumber(order.takeProfit, priceDigits)}
                 extra={
                   tpPnl !== null ? `(${tpPnl >= 0 ? "+" : ""}${formatCurrency(tpPnl)})` : undefined
                 }
@@ -118,7 +121,7 @@ export function OrderConfirmDialog({
             {order.stopLoss && (
               <Row
                 label="Stop Loss"
-                value={formatNumber(order.stopLoss, 5)}
+                value={formatNumber(order.stopLoss, priceDigits)}
                 extra={
                   slPnl !== null ? `(${slPnl >= 0 ? "+" : ""}${formatCurrency(slPnl)})` : undefined
                 }

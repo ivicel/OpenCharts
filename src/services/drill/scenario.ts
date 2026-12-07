@@ -1,6 +1,6 @@
 /**
- * Pure scenario construction (no fetching, no React) shared by the browser
- * sampler and the offline dataset self-check.
+ * Pure scenario construction (no fetching, no React) used by the offline
+ * dataset self-check and the tests.
  */
 
 import type { DrillBar, DrillScenario, DrillShard } from "./types.ts";

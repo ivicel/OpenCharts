@@ -40,7 +40,7 @@ export function useSlTpDrag(
   pipDigits: number,
   symbolInfo: SymbolInfo | null | undefined,
   chartEpoch: number,
-): DragPriceState | null {
+): { dragPrice: DragPriceState | null; isDragging: boolean } {
   const dragRef = useRef<{
     active: boolean;
     positionId: string;
@@ -52,6 +52,7 @@ export function useSlTpDrag(
     side: string;
   } | null>(null);
   const [dragPrice, setDragPrice] = useState<DragPriceState | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const onModifyPositionRef = useRef(onModifyPosition);
   onModifyPositionRef.current = onModifyPosition;
@@ -95,6 +96,7 @@ export function useSlTpDrag(
 
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button !== 0 || drawingTool !== "none") return;
+      if (!onModifyPositionRef.current) return;
       const nearest = findNearestLine(e.clientY);
       if (!nearest) return;
 
@@ -110,6 +112,7 @@ export function useSlTpDrag(
         quantity: nearest.entry.quantity,
         side: nearest.entry.side,
       };
+      setIsDragging(true);
       chart.applyOptions({
         handleScroll: {
           mouseWheel: true,
@@ -168,6 +171,7 @@ export function useSlTpDrag(
       const newPrice = yToPrice(e.clientY);
       dragRef.current = null;
       setDragPrice(null);
+      setIsDragging(false);
 
       chart.applyOptions({
         handleScroll: {
@@ -205,5 +209,5 @@ export function useSlTpDrag(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- chart/series/container live in refs; chartEpoch re-binds after every chart (re)create so the listeners never capture a destroyed instance
   }, [drawingTool, chartEpoch]);
 
-  return dragPrice;
+  return { dragPrice, isDragging };
 }

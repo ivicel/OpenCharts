@@ -48,11 +48,6 @@ export function clearHistory(): DrillHistoryEntry[] {
   return [];
 }
 
-/** Anchor keys for the most recent N entries, so the sampler can avoid repeats. */
-export function recentAnchorKeys(entries: DrillHistoryEntry[], count = 30): string[] {
-  return entries.slice(0, count).map((entry) => `${entry.contract}:${entry.anchorTs}`);
-}
-
 export interface DrillStats {
   trades: number;
   wins: number;

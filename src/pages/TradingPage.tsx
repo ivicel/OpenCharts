@@ -53,7 +53,7 @@ import { OrderPanel } from "./trading/OrderPanel.tsx";
 import { ReplayScrubber } from "./trading/ReplayScrubber.tsx";
 import { useReplayChartData } from "./trading/useReplayChartData.ts";
 import { useReplayPlayback } from "./trading/useReplayPlayback.ts";
-import { getPipDigits } from "./trading/utils.ts";
+import { getPipDigits, getPriceIncrement } from "./trading/utils.ts";
 import { WatchlistPanel } from "./trading/WatchlistPanel.tsx";
 
 type ErrorWithMessage = { message?: string };
@@ -294,25 +294,31 @@ export function TradingPage() {
         toast.warning("No Account", "Select an account before placing orders");
         return;
       }
+      const currentSymbolInfo = symbols.find((entry) => entry.name === selectedSymbol);
+      const priceIncrement = getPriceIncrement(currentSymbolInfo, selectedSymbol);
+      const priceDigits = getPipDigits(currentSymbolInfo, selectedSymbol);
+      const tickAlignedPrice = Number(
+        (Math.round(price / priceIncrement) * priceIncrement).toFixed(priceDigits),
+      );
       const input: PlaceOrderInput = {
         accountId: activeAccountId,
         symbol: selectedSymbol,
         side,
         type,
         quantity: 1,
-        ...(type === "LIMIT" ? { price } : { stopPrice: price }),
+        ...(type === "LIMIT" ? { price: tickAlignedPrice } : { stopPrice: tickAlignedPrice }),
       };
       setConfirmOrder({
         symbol: selectedSymbol,
         side,
         type,
         quantity: 1,
-        price: type === "LIMIT" ? price : undefined,
-        stopPrice: type === "STOP" ? price : undefined,
+        price: type === "LIMIT" ? tickAlignedPrice : undefined,
+        stopPrice: type === "STOP" ? tickAlignedPrice : undefined,
         _submit: () => api.placeOrder(input),
       });
     },
-    [activeAccountId, selectedSymbol],
+    [activeAccountId, selectedSymbol, symbols],
   );
 
   const handleClearIndicators = useCallback(() => {
@@ -537,12 +543,11 @@ export function TradingPage() {
               pipDigits={pipDigits}
               symbolInfo={symbolInfo}
               onModifyPosition={handleChartModifyPosition}
-              replayTradeEvents={replayTradeEvents}
+              replayTradeEvents={drillActive ? drillSession.tradeEvents : replayTradeEvents}
               isReplaying={isReplaying || drillActive}
               activePlugins={activePlugins}
               onTogglePlugin={handleTogglePlugin}
               accountEquity={account?.equity ?? account?.balance ?? 0}
-              followLastBar={drillActive}
               hideDates={drillActive && !drillRevealIdentity}
               accountId={activeAccountId}
               onQuickOrder={handleQuickOrder}
@@ -692,6 +697,8 @@ export function TradingPage() {
               symbol={selectedSymbol}
               bid={panelTick?.bid}
               ask={panelTick?.ask}
+              priceIncrement={getPriceIncrement(symbolInfo, selectedSymbol)}
+              priceDigits={pipDigits}
               positions={positions || []}
               onPlaceOrder={(order) => {
                 if (oneClick) {

@@ -34,6 +34,7 @@ interface Args {
   maxBarRange?: number;
   maxBarRangeExplicit: boolean;
   limitSessions?: number;
+  session: "RTH" | "ALL";
 }
 
 const ROOT_SPECS: Record<
@@ -97,6 +98,7 @@ function parseArgs(argv: string[]): Args {
     spec: { ...defaultSpec.spec },
     maxBarRange: defaultSpec.maxBarRange,
     maxBarRangeExplicit: false,
+    session: "RTH",
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -130,6 +132,13 @@ function parseArgs(argv: string[]): Args {
       args.maxBarRangeExplicit = true;
     }
     else if (arg === "--sessions") args.limitSessions = Number(argv[++i]);
+    else if (arg === "--session") {
+      const value = (argv[++i] ?? "rth").toUpperCase();
+      if (value !== "RTH" && value !== "ALL") {
+        throw new Error("--session 只支持 rth 或 all");
+      }
+      args.session = value;
+    }
     else if (arg === "--help" || arg === "-h") {
       printHelp();
       process.exit(0);
@@ -156,6 +165,7 @@ function printHelp(): void {
   --max-bar-range <n>    单根 5m K 线最大允许波幅（默认随 root）
   --source <kind>        IBKR | DATABENTO | OTHER | FIXTURE（默认 OTHER）
   --sessions <n>         只保留最近 n 个会话（快速试跑）
+  --session <rth|all>    保留的时段：rth=只保留开盘时段 09:30–16:15 ET（默认），all=整个 Globex 时段
   --selftest             构建后跑 1000 次抽样自检并断言全部规则
 `);
 }
@@ -208,6 +218,7 @@ async function main(): Promise<void> {
   const params: DrillBuildParams = {
     ...SELFTEST_PARAMS,
     maxBarRange: args.maxBarRange ?? SELFTEST_PARAMS.maxBarRange,
+    session: args.session,
   };
   const bars = args.fixture ? makeFixture() : await readCanonicalDir(args.inputDir);
   const trimmed = args.limitSessions ? trimToLastSessions(bars, args.limitSessions) : bars;
@@ -238,7 +249,7 @@ async function main(): Promise<void> {
   const elapsed = ((Date.now() - started) / 1000).toFixed(2);
   console.log(`输出目录: ${outDir}`);
   console.log(
-    `合约根 ${args.symbol} / tick ${args.spec.tickSize} / 乘数 ${args.spec.contractSize} / tick $${args.spec.tickValue} / 单 bar 波幅上限 ${args.maxBarRange} / 数据集 ${args.dataset}`,
+    `合约根 ${args.symbol} / tick ${args.spec.tickSize} / 乘数 ${args.spec.contractSize} / tick $${args.spec.tickValue} / 单 bar 波幅上限 ${args.maxBarRange} / 时段 ${args.session} / 数据集 ${args.dataset}`,
   );
   console.log(
     `合约 ${built.report.contracts} 个 / 会话 ${built.report.sessions} 个 / bar ${built.report.outputBars} 根 / 锚点 ${built.report.anchors} 个（${elapsed}s）`,

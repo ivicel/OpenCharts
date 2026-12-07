@@ -4,7 +4,13 @@ import type { AllPayoutsResponse, ReplaySessionPayload } from "../api/accounts.t
 import type { MarketDataCandlesPayload } from "../api/market-data.ts";
 import type { CreateJournalEntryInput, JournalEntry } from "../api/journal.ts";
 import type { Account, LedgerEntry, Order, PlaceOrderInput, Position } from "../schemas.ts";
-import { drillClosePosition, drillSubmitOrder, isDrillActive } from "../drill/router.ts";
+import {
+  drillCancelOrder,
+  drillClosePosition,
+  drillModifyPosition,
+  drillSubmitOrder,
+  isDrillActive,
+} from "../drill/router.ts";
 import * as ibkr from "../ibkr/broker.ts";
 import { isIbkrSource } from "../trading-source.ts";
 import * as engine from "./engine.ts";
@@ -179,18 +185,10 @@ const demoPaperApi = {
     if (!isDrillActive()) {
       return Promise.reject(new Error("请先点击「新训练」开始一题，再下单"));
     }
-    return Promise.resolve(
-      drillSubmitOrder({
-        symbol: data.symbol,
-        side: data.side,
-        type: data.type,
-        quantity: data.quantity,
-        ...(data.takeProfit != null ? { takeProfit: data.takeProfit } : {}),
-        ...(data.stopLoss != null ? { stopLoss: data.stopLoss } : {}),
-      }),
-    );
+    return drillSubmitOrder(data);
   },
-  cancelOrder: (orderId: string) => Promise.resolve(engine.cancelOrder(orderId)),
+  cancelOrder: (orderId: string) =>
+    isDrillActive() ? drillCancelOrder(orderId) : Promise.resolve(engine.cancelOrder(orderId)),
   modifyOrder: (orderId?: string, _modifications?: unknown) =>
     Promise.resolve(engine.getOrders().find((o) => o.id === orderId)),
   cancelAllOrders: () => Promise.resolve({ success: true }),
@@ -198,11 +196,15 @@ const demoPaperApi = {
   getPositions: (_accountId?: string) => Promise.resolve(engine.getPositions()),
   getOpenPositionCount: (_accountId?: string) => Promise.resolve(engine.getPositions().length),
   closePosition: (positionId: string, quantity?: number) =>
-    Promise.resolve(isDrillActive() ? drillClosePosition() : engine.closePosition(positionId, quantity)),
+    isDrillActive()
+      ? drillClosePosition(positionId, quantity)
+      : Promise.resolve(engine.closePosition(positionId, quantity)),
   closeAllPositions: (_accountId?: string) =>
-    Promise.resolve(isDrillActive() ? drillClosePosition() : engine.closeAllPositions()),
+    isDrillActive() ? drillClosePosition() : Promise.resolve(engine.closeAllPositions()),
   modifyPosition: (positionId: string, mods: { takeProfit?: number | null; stopLoss?: number | null }) =>
-    Promise.resolve(engine.modifyPosition(positionId, mods)),
+    isDrillActive()
+      ? drillModifyPosition(positionId, mods)
+      : Promise.resolve(engine.modifyPosition(positionId, mods)),
   getFills: (_accountId?: string, _page?: number) =>
     Promise.resolve({
       data: engine.getFills(),

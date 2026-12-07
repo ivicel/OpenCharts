@@ -1,5 +1,5 @@
 /**
- * IBKR interface client. Talks to the `ibkr` service's `/api/tv/broker` routes
+ * IBKR interface client. Talks to the `ibkr` service's `/api/ibkr/broker` routes
  * and `/api/tv/history`, then maps the responses onto the terminal's Account,
  * Order, Position, Symbol and Candle shapes so the trading UI runs unchanged.
  *
@@ -142,7 +142,7 @@ function nowIso(): string {
 }
 
 function brokerUrl(path: string): string {
-  return `${apiBaseUrl()}/tv/broker${path}`;
+  return `${apiBaseUrl()}/ibkr/broker${path}`;
 }
 
 function accountQuery(accountId: string | null | undefined): string {

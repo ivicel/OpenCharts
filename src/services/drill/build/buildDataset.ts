@@ -12,7 +12,7 @@ import type {
   DrillShard,
 } from "../types.ts";
 import { DRILL_DEFAULTS } from "../types.ts";
-import { sessionDayOf } from "../time.ts";
+import { isRth, sessionDayOf } from "../time.ts";
 import { aggregateBars, groupByContract, type CanonicalBar } from "./aggregate.ts";
 import { buildContractShard, type ShardBuildStats } from "./eligibility.ts";
 import { buildVolumeTables, computeActiveWindows, type RollSkip } from "./roll.ts";
@@ -32,7 +32,7 @@ export interface DatasetBuildReport {
   contracts: number;
   sessions: number;
   anchors: number;
-  dropped: { malformed: number; zeroRange: number; duplicates: number };
+  dropped: { malformed: number; zeroRange: number; duplicates: number; offSession: number };
   shards: ShardBuildStats[];
   skippedWindows: RollSkip[];
   skippedContracts: { contract: string; reason: string }[];
@@ -57,7 +57,10 @@ function specOf(input: DatasetBuildInput): DrillManifest["spec"] {
 
 export function buildDataset(input: DatasetBuildInput): DatasetBuildResult {
   const params = input.params;
-  const { bars, dropped } = aggregateBars(input.bars);
+  // Session filter runs before roll/liquidity logic so overnight bars can
+  // neither win the volume roll nor anchor a scenario.
+  const kept = params.session === "RTH" ? input.bars.filter((bar) => isRth(bar.ts)) : input.bars;
+  const { bars, dropped } = aggregateBars(kept);
   const byContract = groupByContract(bars);
 
   const sessionDays = [...new Set(bars.map((bar) => sessionDayOf(bar.ts)))].sort();
@@ -149,7 +152,7 @@ export function buildDataset(input: DatasetBuildInput): DatasetBuildResult {
       contracts: contracts.length,
       sessions: manifest.coverage.sessions,
       anchors: contracts.reduce((sum, c) => sum + c.anchors, 0),
-      dropped,
+      dropped: { ...dropped, offSession: input.bars.length - kept.length },
       shards: stats,
       skippedWindows: roll.skips,
       skippedContracts,

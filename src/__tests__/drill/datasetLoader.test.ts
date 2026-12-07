@@ -1,31 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  clearDatasetCache,
-  datasetUrl,
-  loadManifest,
-  loadShard,
-} from "@/services/drill/dataset";
-import type { DrillManifest, DrillShard } from "@/services/drill/types";
+import { clearDatasetCache, datasetUrl, loadManifest } from "@/services/drill/dataset";
+import type { DrillManifest } from "@/services/drill/types";
 
 const manifest = {
   version: 1,
   dataset: "es5m",
   contracts: [{ contract: "ESZ4", shard: "ESZ4.json" }],
 } as DrillManifest;
-
-const shard = {
-  contract: "ESZ4",
-  expiry: "2024-12-20",
-  barMs: 300_000,
-  t: [],
-  o: [],
-  h: [],
-  l: [],
-  c: [],
-  v: [],
-  sessions: [],
-  anchors: [],
-} as DrillShard;
 
 function mockFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn().mockResolvedValue({
@@ -63,13 +44,6 @@ describe("drill dataset loader", () => {
 
     await expect(loadManifest("es5m")).resolves.toBe(manifest);
     expect(fetchMock).toHaveBeenCalledWith("/api/drill/es5m/manifest.json");
-  });
-
-  it("fetches and validates a contract shard", async () => {
-    const fetchMock = mockFetch(shard);
-
-    await expect(loadShard("ESZ4", "es5m")).resolves.toBe(shard);
-    expect(fetchMock).toHaveBeenCalledWith("/api/drill/es5m/ESZ4.json");
   });
 
   it("surfaces a backend configuration error without falling back", async () => {

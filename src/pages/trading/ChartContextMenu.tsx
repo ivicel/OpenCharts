@@ -90,6 +90,8 @@ function TradeSection({
   "pipDigits" | "symbol" | "tick" | "onQuickOrder" | "onAddAlert" | "onClose"
 > & { price: number }) {
   const p = price.toFixed(pipDigits);
+  const buyType = tick ? buyOrderType(price, tick.ask) : undefined;
+  const sellType = tick ? sellOrderType(price, tick.bid) : undefined;
   return (
     <>
       {onAddAlert && (
@@ -102,21 +104,21 @@ function TradeSection({
           }}
         />
       )}
-      {onQuickOrder && tick && (
+      {onQuickOrder && buyType && sellType && (
         <>
           <MenuItem
             icon={<ArrowUpFromLine className="h-3.5 w-3.5" />}
-            label={`Buy 1 ${symbol} @ ${p} ${buyOrderType(price, tick.ask).toLowerCase()}`}
+            label={`Buy 1 ${symbol} · ${buyType} @ ${p}`}
             onClick={() => {
-              onQuickOrder("BUY", buyOrderType(price, tick.ask), price);
+              onQuickOrder("BUY", buyType, price);
               onClose();
             }}
           />
           <MenuItem
             icon={<ArrowDownToLine className="h-3.5 w-3.5" />}
-            label={`Sell 1 ${symbol} @ ${p} ${sellOrderType(price, tick.bid).toLowerCase()}`}
+            label={`Sell 1 ${symbol} · ${sellType} @ ${p}`}
             onClick={() => {
-              onQuickOrder("SELL", sellOrderType(price, tick.bid), price);
+              onQuickOrder("SELL", sellType, price);
               onClose();
             }}
           />

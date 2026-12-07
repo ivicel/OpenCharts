@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { cn, formatCurrency, formatNumber, pnlClass } from "@/lib/utils";
+import { getMinMove, getPipDigits, getPriceIncrement } from "@/pages/trading/utils";
 
 describe("cn (class name merge)", () => {
   it("merges class names", () => {
@@ -73,5 +74,18 @@ describe("pnlClass", () => {
 
   it("returns muted for zero", () => {
     expect(pnlClass(0)).toBe("text-muted-foreground");
+  });
+});
+
+describe("futures price increments", () => {
+  it("uses the MES tick size instead of a decimal pip", () => {
+    expect(getPipDigits({ tickSize: 0.25 }, "MES")).toBe(2);
+    expect(getPriceIncrement({ tickSize: 0.25 }, "MES")).toBe(0.25);
+    expect(getMinMove(2, 0.25)).toBe(0.25);
+  });
+
+  it("falls back to a quarter point for MES and MNQ symbols", () => {
+    expect(getPriceIncrement(undefined, "MES")).toBe(0.25);
+    expect(getPriceIncrement(undefined, "MNQZ6")).toBe(0.25);
   });
 });

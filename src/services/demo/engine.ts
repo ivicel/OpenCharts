@@ -58,6 +58,59 @@ export function getLastPrice(symbol: string): number {
   return lastPrice.get(symbol) ?? 0;
 }
 
+export function initializeSimulationAccount(accountId: string, startingBalance = STARTING_BALANCE): Account {
+  const balance = Number.isFinite(startingBalance) && startingBalance > 0 ? startingBalance : STARTING_BALANCE;
+  positions.length = 0;
+  orders.length = 0;
+  closed.length = 0;
+  fills.length = 0;
+  lastPrice.clear();
+  account.id = accountId;
+  account.label = "模拟训练账户";
+  account.templateId = "sim-training";
+  account.status = "ACTIVE";
+  account.balance = balance;
+  account.equity = balance;
+  account.margin = 0;
+  account.freeMargin = balance;
+  account.phase = "LIVE";
+  account.startDate = new Date().toISOString();
+  account.createdAt = account.startDate;
+  account.updatedAt = account.startDate;
+  account.template = { name: "模拟训练账户", startingBalance: balance, instrumentType: "FUTURES" };
+  return getAccount();
+}
+
+export interface SimulationSnapshot {
+  symbol: string;
+  balance: number;
+  equity: number;
+  margin: number;
+  freeMargin: number;
+  lastPrice: number;
+  positions: Position[];
+  orders: Order[];
+  closed: ClosedPosition[];
+  fills: Fill[];
+}
+
+/** Replaces the book with a server-side training account's state (positions, orders, fills, balance). */
+export function syncSimulationState(snapshot: SimulationSnapshot): void {
+  account.balance = snapshot.balance;
+  account.equity = snapshot.equity;
+  account.margin = snapshot.margin;
+  account.freeMargin = snapshot.freeMargin;
+  account.updatedAt = new Date().toISOString();
+  lastPrice.set(snapshot.symbol, snapshot.lastPrice);
+  positions.splice(0, positions.length, ...snapshot.positions);
+  orders.splice(0, orders.length, ...snapshot.orders);
+  closed.splice(0, closed.length, ...snapshot.closed);
+  fills.splice(0, fills.length, ...snapshot.fills);
+  publish("positions", { eventType: "DrillSynced", accountId: account.id });
+  publish("orders", { eventType: "DrillSynced", accountId: account.id });
+  emitEquity();
+}
+
 function notional(symbol: string, qty: number, price: number): number {
   const contractSize = getDemoSymbol(symbol)?.contractSize ?? 1;
   return price * qty * contractSize;
@@ -118,6 +171,7 @@ function emitEquity(): void {
 
 function openPosition(symbol: string, side: string, qty: number, price: number, tp?: number, sl?: number): Position {
   const isLong = side === "BUY";
+  const currentPrice = lastPrice.get(symbol) ?? price;
   const pos: Position = {
     id: crypto.randomUUID(),
     accountId: account.id,
@@ -125,7 +179,7 @@ function openPosition(symbol: string, side: string, qty: number, price: number, 
     side: isLong ? "LONG" : "SHORT",
     quantity: qty,
     entryPrice: price,
-    currentPrice: price,
+    currentPrice,
     unrealizedPnl: 0,
     margin: marginFor(symbol, qty, price),
     contractSize: getDemoSymbol(symbol)?.contractSize ?? 1,
@@ -133,6 +187,7 @@ function openPosition(symbol: string, side: string, qty: number, price: number, 
     takeProfit: tp ?? null,
     stopLoss: sl ?? null,
   };
+  pos.unrealizedPnl = pnlOf(pos, currentPrice);
   positions.push(pos);
   publish("positions", { eventType: "PositionOpened", accountId: account.id, positionId: pos.id, _entity: { ...pos } });
   return pos;
@@ -141,7 +196,7 @@ function openPosition(symbol: string, side: string, qty: number, price: number, 
 function makeFilledOrder(input: PlaceOrderArgs, price: number): Order {
   const now = new Date().toISOString();
   return {
-    id: crypto.randomUUID(),
+    id: input.orderId ?? crypto.randomUUID(),
     accountId: account.id,
     symbolName: input.symbol,
     side: input.side === "BUY" ? "BUY" : "SELL",
@@ -161,6 +216,7 @@ function makeFilledOrder(input: PlaceOrderArgs, price: number): Order {
 }
 
 export type PlaceOrderArgs = {
+  orderId?: string;
   accountId: string;
   symbol: string;
   side: string;
@@ -176,13 +232,40 @@ export type PlaceOrderArgs = {
 export function placeOrder(input: PlaceOrderArgs): Order {
   const price = input.price ?? lastPrice.get(input.symbol) ?? 0;
   const order = makeFilledOrder(input, price);
-  orders.unshift(order);
+  const existingIndex = orders.findIndex((existing) => existing.id === order.id);
+  if (existingIndex >= 0) orders[existingIndex] = order;
+  else orders.unshift(order);
   publish("orders", { eventType: "OrderPlaced", accountId: account.id, orderId: order.id, _entity: { ...order } });
   publish("orders", { eventType: "OrderFilled", accountId: account.id, orderId: order.id, _entity: { ...order } });
   openPosition(input.symbol, input.side, input.quantity, price, input.takeProfit, input.stopLoss);
   recomputeEquity();
   emitEquity();
   return order;
+}
+
+export function createPendingOrder(input: PlaceOrderArgs): Order {
+  const now = new Date().toISOString();
+  const order: Order = {
+    id: input.orderId ?? crypto.randomUUID(),
+    accountId: account.id,
+    symbolName: input.symbol,
+    side: input.side === "BUY" ? "BUY" : "SELL",
+    type: (input.type as Order["type"]) ?? "STOP",
+    quantity: input.quantity,
+    price: input.price ?? null,
+    stopPrice: input.stopPrice ?? null,
+    takeProfit: input.takeProfit ?? null,
+    stopLoss: input.stopLoss ?? null,
+    status: "PENDING",
+    filledQuantity: 0,
+    avgFillPrice: null,
+    comment: "drill: stop order",
+    createdAt: now,
+    updatedAt: now,
+  };
+  orders.unshift(order);
+  publish("orders", { eventType: "OrderPlaced", accountId: account.id, orderId: order.id, _entity: { ...order } });
+  return { ...order };
 }
 
 function recordClose(pos: Position, qty: number, exitPrice: number, realized: number): number {

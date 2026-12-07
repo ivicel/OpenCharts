@@ -27,11 +27,23 @@ function _symbolNameDecimals(symbolName?: string): number {
   if (n.includes("JPY") || n.includes("XAU") || n.includes("GOLD")) return 3;
   if (n.includes("BTC") || n.includes("ETH")) return 2;
   if (n.includes("US30") || n.includes("SPX") || n.includes("NAS") || n.includes("DAX")) return 2;
+  if (/^(MES|MNQ|ES|NQ|RTY|M2K|YM|MYM)([A-Z0-9]|$)/.test(n)) return 2;
   return 5;
 }
 
-/** Get the minMove for lightweight-charts priceFormat from pip digits */
-export function getMinMove(pipDigits: number): number {
+export function getPriceIncrement(
+  symbolInfo?: { tickSize?: number | string },
+  symbolName?: string,
+): number {
+  const tickSize = Number(symbolInfo?.tickSize);
+  if (Number.isFinite(tickSize) && tickSize > 0) return tickSize;
+  if (symbolName && /^(MES|MNQ|ES|NQ|RTY|M2K|YM|MYM)([A-Z0-9]|$)/i.test(symbolName)) return 0.25;
+  return getMinMove(getPipDigits(symbolInfo, symbolName));
+}
+
+/** Get the minMove for lightweight-charts priceFormat from the instrument tick. */
+export function getMinMove(pipDigits: number, tickSize?: number): number {
+  if (tickSize != null && Number.isFinite(tickSize) && tickSize > 0) return tickSize;
   return Number((1 / Math.pow(10, pipDigits)).toFixed(pipDigits + 1));
 }
 

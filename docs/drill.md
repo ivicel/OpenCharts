@@ -82,15 +82,14 @@ $env:DRILL_DATA_ROOT = "data/drill"
 cargo run
 ```
 
-OpenCharts 通过以下只读接口加载训练数据：
+OpenCharts 只通过以下只读接口加载 manifest：
 
 ```
 GET /api/drill/mes5m/manifest.json
-GET /api/drill/mes5m/<CONTRACT>.json
 ```
 
-`DRILL_DATA_ROOT` 默认为 `./data/drill`。接口只返回 manifest 已声明的分片；
-后端离线时前端直接显示错误，不会回退到静态或合成数据。
+合约分片（含未来 bar）不对外提供，`GET /api/drill/<dataset>/<CONTRACT>.json` 返回 404。
+`DRILL_DATA_ROOT` 默认为 `./data/drill`。后端离线时前端直接显示错误，不会回退到静态或合成数据。
 
 ### 1.4 下载 MES / MNQ（带成交量）
 
@@ -131,6 +130,8 @@ node scripts/drill/build-dataset.ts --root MNQ \
 
 - 每根 bar 的成交量 `v` 会原样写入 shard；Rust `/api/sim` 的 `bars[].volume` 和
   `currentBar.volume` 可直接用于成交量过滤、锚点加权或仓位缩放。
+- 默认 `--session rth`：只保留开盘时段 09:30–16:15 ET 的 bar，隔夜与亚洲时段在构建期就被剔除，
+  训练里不会出现夜盘数据；需要完整 Globex 时段时加 `--session all`。
 - `--root` 同时设置 tick / 乘数 / 单 bar 波幅上限（MES 150 点、MNQ 600 点），
   需要更宽或更严时用 `--max-bar-range` 覆盖。
 - 不要并行跑两个 root；被限流时把 `--gap-ms` 调大，例如 `--gap-ms 5000`。
@@ -162,27 +163,34 @@ ibkr/data/drill/mes5m/manifest.json      # 规格、阈值、覆盖率、合约�
 ibkr/data/drill/mes5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名单 + 会话元数据
 ```
 
-一次训练只加载**一个合约文件**，所以"场景中途换月"在物理上不可能发生。
+一次训练只绑定**一个合约分片**（由后端持有，不下发到浏览器），所以"场景中途换月"在物理上不可能发生。
 
 ---
 
 ## 3. 训练交互与成交模型
 
-- **投影**：抽到锚点后只显示 `contextBars`（默认 300 根 ≈ 25 小时）的上下文 + 锚点，之后逐根揭示。
+- **服务端撮合**：训练账户由 `ibkr` 的 `/api/sim` 持有。`POST /api/sim/accounts` 随机抽锚点并创建账户，
+  `advance` 逐根推进，`orders`、`orders/{id}`（撤单）、`positions/close`、`positions/{id}/protection`（改止盈止损）、
+  `finish` 完成下单与管理。前端只发送指令并镜像返回的账户状态，不做本地撮合。
+- **投影**：账户只返回 `contextBars`（默认 300 根 ≈ 25 小时）的上下文加上已揭示的 bar，之后逐根揭示。
   日期在坐标轴上被隐藏（`hideDates`），避免"我记得那天发生了什么事"。
-- **成交**：市价单永远**在下一根开盘成交**——买价 `open + 1 tick`、卖价 `open`，点差只付一次。
-- **止损/止盈**：按 `open → 逆势极值 → 顺势极值 → close` 走一遍。同一根 K 线两边都碰到 → **算止损**；
-  跳空穿越止损 → 按开盘价成交。
+- **多笔**：可同时持有多笔仓位和多笔挂单，每笔可单独平仓或改止盈止损；`positions/close` 不带 `positionId` 时全部平仓。
+- **手数**：MES / MNQ 只允许整数手，最小 1 手（`OrderPanel` 校验，服务端也拒绝非整数）。
+- **订单类型**：市价单、限价单、STOP 单。市价单在下一根开盘成交；限价买单按 `open + 1 tick` 与限价取较小值，
+  限价卖单在最高价触及限价时成交；STOP 单在触发后按触发价与开盘价中较差的一方成交。
+- **止损/止盈**：每根 bar 检查每笔仓位。跳空穿越止损按开盘价成交；同一根 K 线两边都碰到 → **算止损**。
+  平仓单在下一根开盘成交。
 - **成本**：按合约规格计算——MES 1 点 = $5、1 tick = $1.25；MNQ 1 点 = $2、1 tick = $0.50；
   佣金 $2.5/合约/单边（平仓时一次扣 $5/合约）。
 - **记录**：方向、手数、开平仓价、毛/净盈亏、手续费、持仓 bar 数、MFE/MAE、结束原因
-  （止盈/止损/手动/超时/未开仓），落 `localStorage: oc_drill_history`，在底部 `Drill Log` 标签页汇总。
+  （止盈/止损/手动/超时），每笔平仓记录一次，落 `localStorage: oc_drill_history`，在底部 `Drill Log` 标签页汇总。
 
 ---
 
 ## 4. 已知限制
 
-- 只支持**市价单**；限价/止损挂单撮合尚未实现（`OrderPanel` 会提示）。
+- 训练账户完全依赖 `ibkr` 服务端：服务端离线时无法开始训练或下单。
+- 重新打开页面不会恢复上一场训练，未结束的旧账户会留在服务端，但不影响新训练。
 - 每个场景最多推进 `forwardBars`（默认 120 根 = 10 小时），不支持无限持仓。
 - 成交模型是 **bar 级**撮合 + 固定点差/佣金，不是逐笔/盘口仿真；滑点不单独建模（买价 +1 tick 即点差成本）。
 - 训练数据默认是 `ibkr` 数据根下的 `mes5m` / `mnq5m`；仓库自带的 `public/drill/es5m`
@@ -199,7 +207,7 @@ ibkr/data/drill/mes5m/<CONTRACT>.json    # 单合约列式 bar + anchors 白名�
 
 - **模拟训练**：数据只来自 `ibkr` 的 `/api/sim` 与 `/api/drill`（MES / MNQ 5 分钟数据集），
   不再加载原先的 Binance 演示数据；订单进入训练账户，未开始训练时禁止下单。
-- **IBKR 接口**：通过 `ibkr` 的 `/api/tv/broker` 与 `/api/tv/history` 访问 IBKR 纸面账户（`DU` 开头）。
+- **IBKR 接口**：通过 `ibkr` 的 `/api/ibkr/broker` 与 `/api/tv/history` 访问 IBKR 纸面账户（`DU` 开头）。
   标的为 MES / MNQ，K 线来自 IBKR 历史数据（当前不含实时报价，持仓浮盈暂为 0）。
   下单、撤单、平仓需要 `ibkr` 以 `IBKR_TRADING_ENABLED=1` 启动，否则后端拒绝写操作。
   不支持修改挂单/持仓止盈止损，也不支持部分平仓，这些需要在 TWS 中操作。

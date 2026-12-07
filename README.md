@@ -173,6 +173,7 @@ marketing copy:
 | Piece | Status |
 | --- | --- |
 | OHLC history (training) | **Real** IBKR 5-minute bars, served by `ibkr` from `mes5m` / `mnq5m` |
+| Training session | **Regular hours only** — 09:30–16:15 ET; overnight Globex bars are dropped at build time |
 | OHLC history (IBKR mode) | **Real** IBKR historical bars via `/api/tv/history` |
 | Tick feed (training) | The last revealed drill bar; one tick of derived spread |
 | Bar timestamps (training) | **Real** dataset timestamps — the axis hides dates until you reveal them |
@@ -439,6 +440,11 @@ npm run drill:build -- --root MNQ --in data/raw/mnq5m --out ../ibkr/data/drill/m
 npm run drill:selftest        # 1000 sampled scenarios, every invariant asserted
 ```
 
+The builder keeps only the US cash session by default (`--session rth`, 09:30–16:15 ET).
+Overnight bars are removed before roll selection, so they can neither win the
+volume roll nor appear in a scenario. Use `--session all` to keep the full Globex
+session.
+
 ```powershell
 cd ../ibkr
 $env:DRILL_DATA_ROOT = "data/drill"
@@ -506,7 +512,7 @@ network requests. Drop those components if you want a strictly offline build.
 | `npm run lint` | Runs `eslint src/` — ESLint is **not** currently a declared dependency, so install it first |
 | `node scripts/fetch-demo-data.mjs` | Refresh bundled real OHLC |
 | `npm run drill:selftest` | Build a drill dataset from the synthetic fixture and assert every validity rule |
-| `npm run drill:build` | Build a dataset from canonical JSONL (`--root MES|MNQ`, `--in`, `--out`); writes the multiplier into the manifest |
+| `npm run drill:build` | Build a dataset from canonical JSONL (`--root MES|MNQ`, `--in`, `--out`, `--session rth|all`); writes the multiplier into the manifest |
 | `npm run drill:import` | Convert a vendor CSV to canonical JSONL |
 | `npm run drill:ibkr` | Pull 5-minute history from IBKR (`--root MES|MNQ`, `--plan` for a dry run) |
 

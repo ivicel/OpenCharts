@@ -3,7 +3,7 @@
  *
  * The same shapes are used by the offline dataset builder
  * (`src/services/drill/build/*`, run from `scripts/drill/*`) and by the
- * browser runtime (`dataset.ts` / `sampler.ts` / `controller.ts`), so the
+ * browser runtime (`dataset.ts` / `store.ts` / `mirror.ts`), so the
  * builder output is validated against exactly one contract.
  */
 
@@ -81,6 +81,11 @@ export interface DrillBuildParams {
   minSegmentSessions: number;
   /** Which bars may be used as anchors. */
   anchorSession: "RTH" | "ETH";
+  /**
+   * Which bars are written into the shards. `"RTH"` keeps only 09:30–16:15 ET
+   * (US cash session); `"ALL"` keeps the whole Globex session.
+   */
+  session?: "RTH" | "ALL";
   /** Minimum bars in a session for the session to be trusted. */
   minSessionBars: number;
   /** Maximum number of missing 5-minute slots tolerated inside a session. */
@@ -168,6 +173,51 @@ export interface DrillHistoryEntry extends DrillResult {
   synthetic: boolean;
 }
 
+export type DrillSessionStatus = "idle" | "active" | "finished";
+
+/** One fill on the training account, drawn as a marker on the chart. */
+export interface DrillTradeEvent {
+  id: string;
+  type: "entry";
+  timestamp: string;
+  symbolName: string;
+  side: "BUY" | "SELL";
+  price: number;
+  pnl: number | null;
+}
+
+/** The trainer's view of the server-side training account. */
+export interface DrillSessionState {
+  status: DrillSessionStatus;
+  seed: number;
+  symbol: string | null;
+  scenario: DrillScenario | null;
+  /** Index of the last revealed bar inside `scenario.bars`. */
+  cursor: number;
+  positionCount: number;
+  /** Signed net quantity across all open positions (LONG +, SHORT −). */
+  netQuantity: number;
+  pendingOrderCount: number;
+  tradeEvents: DrillTradeEvent[];
+  /** Most recently closed trade, if any. */
+  result: DrillResult | null;
+}
+
+export function idleDrillSession(): DrillSessionState {
+  return {
+    status: "idle",
+    seed: 0,
+    symbol: null,
+    scenario: null,
+    cursor: 0,
+    positionCount: 0,
+    netQuantity: 0,
+    pendingOrderCount: 0,
+    tradeEvents: [],
+    result: null,
+  };
+}
+
 export const DRILL_DEFAULTS = {
   tickSize: 0.25,
   contractSize: 50,
@@ -177,7 +227,6 @@ export const DRILL_DEFAULTS = {
   msPerBarAt1x: 1_500,
   /** Commission per contract per side (round turn = ×2). */
   commissionPerSide: 2.5,
-  maxRetriesForDuplicate: 40,
 } as const;
 
 export function emptyBar(): DrillBar {

@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { api } from "./api.ts";
 import { wsClient } from "./ws.ts";
 import type { Account, Order, Position, Symbol, User } from "./schemas.ts";
+import * as demoEngine from "./demo/engine.ts";
+import { isIbkrSource } from "./trading-source.ts";
 
 type LoginMfaResponse = {
   mfaRequired: true;
@@ -344,7 +346,14 @@ export const useTradingStore = create<TradingState>((set, get) => ({
   },
 
   loadAccounts: async () => {
-    const accounts = await api.getMyAccounts();
+    let accounts: Account[];
+    try {
+      accounts = await api.getMyAccounts();
+    } catch (error) {
+      if (isIbkrSource()) throw error;
+      accounts = [demoEngine.getAccount()];
+    }
+    if (!isIbkrSource() && accounts.length === 0) accounts = [demoEngine.getAccount()];
     set({ accounts });
     const currentId = get().activeAccountId;
     // Auto-select first account if none selected OR if current selection isn't in the list
